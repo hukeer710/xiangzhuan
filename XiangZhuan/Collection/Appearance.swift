@@ -187,6 +187,14 @@ enum MoldMetal: Int, Sendable {
     case silver
     /// 乌铜镶银：再往上一档。近黑的铜面，什么颜色的香粉落上去都看得清。
     case black
+
+    var title: String {
+        switch self {
+        case .brass: "黄铜"
+        case .silver: "白铜"
+        case .black: "乌铜"
+        }
+    }
 }
 
 extension SealPattern {
