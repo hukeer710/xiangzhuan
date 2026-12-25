@@ -14,13 +14,29 @@ final class FocusRecord {
     /// `FocusResult.Outcome` 的原始值。
     var outcomeRaw: String = FocusResult.Outcome.completed.rawValue
 
-    /// 用的哪块篆模（收藏品 id）。早先的记录没有，是空的。
+    /// 这一炉用的东西（收藏品 id）。早先的记录只存了篆模，更早的连篆模也没有，没存的都是空的。
     var moldID: String = ""
+    var censerID: String = ""
+    var incenseID: String = ""
+    var turntableID: String = ""
+    var chopsticksID: String = ""
+    var tamperID: String = ""
+    var featherID: String = ""
+    var spoonID: String = ""
+    var shovelID: String = ""
     /// 是不是亲手打的（没用快速打篆）。
     var isHandmade: Bool = true
 
-    init(_ result: FocusResult, mold: String, isHandmade: Bool) {
-        moldID = mold
+    init(_ result: FocusResult, loadout: Loadout, isHandmade: Bool) {
+        moldID = loadout[.mold].id
+        censerID = loadout[.censer].id
+        incenseID = loadout[.incense].id
+        turntableID = loadout[.turntable].id
+        chopsticksID = loadout[.chopsticks].id
+        tamperID = loadout[.tamper].id
+        featherID = loadout[.feather].id
+        spoonID = loadout[.spoon].id
+        shovelID = loadout[.shovel].id
         self.isHandmade = isHandmade
         startedAt = result.startedAt
         endedAt = result.endedAt
@@ -36,6 +52,22 @@ final class FocusRecord {
             plannedDuration: plannedDuration
         )
     }
+
+    /// 这一炉用的某一类东西。当时没有存就是 nil，不拿默认款充数。
+    func item(_ category: CollectionCategory) -> CollectionItem? {
+        let id = switch category {
+        case .mold: moldID
+        case .censer: censerID
+        case .incense: incenseID
+        case .turntable: turntableID
+        case .chopsticks: chopsticksID
+        case .tamper: tamperID
+        case .feather: featherID
+        case .spoon: spoonID
+        case .shovel: shovelID
+        }
+        return Catalog.item(id: id)
+    }
 }
 
 /// 写入专注记录。同一炉香（点燃时刻相同）只记一次：
@@ -46,12 +78,12 @@ struct RecordStore {
 
     /// 记下一炉香。返回是否真的新写入了一条（已经记过就返回 false）。
     @discardableResult
-    func save(_ result: FocusResult, mold: String, isHandmade: Bool) -> Bool {
+    func save(_ result: FocusResult, loadout: Loadout, isHandmade: Bool) -> Bool {
         let start = result.startedAt
         var existing = FetchDescriptor<FocusRecord>(predicate: #Predicate { $0.startedAt == start })
         existing.fetchLimit = 1
         guard (try? context.fetchCount(existing)) == 0 else { return false }
-        context.insert(FocusRecord(result, mold: mold, isHandmade: isHandmade))
+        context.insert(FocusRecord(result, loadout: loadout, isHandmade: isHandmade))
         try? context.save()
         return true
     }

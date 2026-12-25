@@ -34,12 +34,20 @@ public struct FocusStats: Equatable, Sendable {
     }
 
     /// 把记录按天分组，新的在前；每天里也是新的在前。
-    public static func groupedByDay(
-        _ results: [FocusResult],
-        calendar: Calendar = .current
-    ) -> [(day: Date, results: [FocusResult])] {
-        Dictionary(grouping: results) { calendar.startOfDay(for: $0.endedAt) }
-            .map { (day: $0.key, results: $0.value.sorted { $0.endedAt > $1.endedAt }) }
+    ///
+    /// 记录可以是任何东西，只要能从里面取出 `FocusResult`：App 里的记录还带着用了什么模具和香。
+    public static func groupedByDay<Record>(
+        _ records: [Record],
+        calendar: Calendar = .current,
+        result: (Record) -> FocusResult
+    ) -> [(day: Date, records: [Record])] {
+        let dated = records.map { (record: $0, endedAt: result($0).endedAt) }
+        return Dictionary(grouping: dated) { calendar.startOfDay(for: $0.endedAt) }
+            .map { (day: $0.key, records: $0.value.sorted { $0.endedAt > $1.endedAt }.map(\.record)) }
             .sorted { $0.day > $1.day }
     }
+
+    /// 满了多少分钟，不足一分钟的舍去。
+    /// 时长是两个时间点相减得来的，25 分钟可能算出 1499.9999 秒，所以先补半秒，免得少报一分钟。
+    public static func wholeMinutes(_ seconds: TimeInterval) -> Int { Int((seconds + 0.5) / 60) }
 }

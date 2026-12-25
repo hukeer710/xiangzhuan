@@ -10,26 +10,36 @@ struct FocusCalendarView: View {
     @State private var shownDate: Date = .now
     @Environment(\.calendar) private var calendar
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-
     var body: some View {
         let month = FocusMonth(containing: shownDate, results: results, calendar: calendar)
         VStack(spacing: 12) {
             header(month)
-            LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
-                    Text(symbol)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .accessibilityHidden(true)
+            // 不能用 LazyVGrid：它在列表里报的高度会来回变，列表停不下来，一打开就崩溃。
+            Grid(horizontalSpacing: 0, verticalSpacing: 4) {
+                GridRow {
+                    ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                        Text(symbol)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                    }
                 }
-                // 编号从 -1 往回数，不和上面星期的编号重复。
-                ForEach((0..<month.leadingBlanks).map { -1 - $0 }, id: \.self) { _ in
-                    Color.clear.accessibilityHidden(true)
+                ForEach(Array(Self.weeks(month).enumerated()), id: \.offset) { _, week in
+                    GridRow {
+                        ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                            if let day {
+                                dayButton(day)
+                            } else {
+                                Color.clear
+                                    .gridCellUnsizedAxes(.vertical)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
                 }
-                ForEach(month.days) { dayButton($0) }
             }
             // 一行要放下七格，再大两位数就挤不下了。标题和下面的列表照常放大。
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -111,6 +121,13 @@ struct FocusCalendarView: View {
         .accessibilityHidden(isFuture)
     }
 
+    /// 按周切成一行七格，月初和月末不属于这个月的格子是 nil。
+    private static func weeks(_ month: FocusMonth) -> [[FocusMonth.Day?]] {
+        var cells: [FocusMonth.Day?] = Array(repeating: nil, count: month.leadingBlanks) + month.days
+        while !cells.count.isMultiple(of: 7) { cells.append(nil) }
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+    }
+
     /// 从日历的每周第一天排起，比如 日 一 二 三 四 五 六。
     private var weekdaySymbols: [String] {
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
@@ -121,7 +138,7 @@ struct FocusCalendarView: View {
     private static func spokenLabel(_ day: FocusMonth.Day, isToday: Bool) -> String {
         var parts = [day.date.formatted(.dateTime.month().day().weekday(.wide))]
         if isToday { parts.append("今天") }
-        parts.append(day.isFocused ? "烧完 \(day.completed) 炉，专注 \(Int(day.focused / 60)) 分钟" : "没有烧完的香")
+        parts.append(day.isFocused ? "烧完 \(day.completed) 炉，专注 \(FocusStats.wholeMinutes(day.focused)) 分钟" : "没有烧完的香")
         return parts.joined(separator: "，")
     }
 }
