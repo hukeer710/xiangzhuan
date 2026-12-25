@@ -1,0 +1,531 @@
+import FocusEngine
+import IncenseGeometry
+import RealityKit
+import UIKit
+
+/// 场景要显示成什么样。由界面层根据专注状态和打香篆进度算出来。
+///
+/// 灰、粉、手的细节不在这里，场景每帧直接去看 `RitualTable`。
+struct SceneState: Equatable {
+    /// 正在做打香篆的哪一步；nil = 不在打香篆。
+    var step: Ritual.Step?
+    var stepProgress: Float = 0
+    /// 灰面平整，不用画松灰（燃烧时、烧完后）。
+    var isAshSmooth = true
+    var showsIncense = true
+    var burnProgress: Double = 0
+    var isBurning = false
+    /// 起篆时提得多急，0...1。急了，香粉的边会松散一些。
+    var haste: Float = 0
+    var shot = Shot.rest
+    /// 炉、香粉、模具、工具的样子。
+    var look = SceneLook(Loadout())
+}
+
+extension SceneState {
+    /// 打香篆做到某一步时的样子。
+    /// - Parameter oldSeal: 灰面上还留着上一炉的香篆时，它烧到了几成；没有就是 nil。
+    static func ritual(_ step: Ritual.Step, progress: Double, oldSeal: Double?, look: SceneLook) -> SceneState {
+        var state = SceneState(step: step, stepProgress: Float(progress), shot: .work, look: look)
+        switch step {
+        case .loosenAsh:
+            state.isAshSmooth = false
+            state.showsIncense = oldSeal != nil
+            state.burnProgress = oldSeal ?? 0
+        case .pressAsh, .sweepRim:
+            state.isAshSmooth = false
+            state.showsIncense = false
+        case .placeMold, .pourPowder, .levelPowder:
+            state.showsIncense = false
+        case .tapMold, .liftMold, .lightIncense, .ready:
+            break
+        }
+        return state
+    }
+}
+
+/// 3D 场景：书案上的一只香炉，和里面正在发生的事。
+///
+/// 贴图加载完（`load()`）之前就可以调用 `apply(_:)`，状态会先记下来，加载完再显示。
+@MainActor
+final class IncenseScene {
+    /// 案上的灰、粉和手。由外面传进来，和 `FocusModel` 用的是同一份。
+    let table: RitualTable
+    let root = Entity()
+    let camera = PerspectiveCamera()
+
+    /// 跟着转盘转的部分：盘面、炉、灰、香、模具。灯、桌子和手里的工具不动。
+    private let dish = Entity()
+    /// 盘面和底下不转的盘座。
+    private var plate = Entity(), plateBase = Entity()
+    private let ibl = Entity()
+    private var assets: SceneAssets?
+    private var state = SceneState()
+    private var look: SceneLook?
+    private var shot: Shot?
+
+    private var censer = Entity()
+    /// 换上了美术做的模型（replaceCenser）后，不再跟着收藏换炉。
+    private var hasCustomCenser = false
+    private var mold = Entity()
+    /// 模具中间的提柄。填粉、刮平时旋下来，免得挡着。
+    private var moldGrip = Entity()
+    /// 提柄：0 = 装着，1 = 拿开了。
+    private var gripLevel: Float = 0
+    /// 模具现在的高度比例：0 = 压在灰上，1 = 悬着，再高就淡出。跟着目标走，但走不快，像真的有分量。
+    private var moldLevel: Float?
+    private var moldOpacity: Float = 1
+    private let bench = Workbench()
+    /// 没压平的香灰，盖在平整的灰面上；压实的地方沉下去，露出底下的平灰。
+    private var looseAsh: FieldMesh?
+    /// 撒在模具上、还没起篆的香粉。
+    private var spilled: FieldMesh?
+    private var crumbs: RimCrumbs?
+    /// 画面对应的是第几炉。
+    private var generation = -1
+
+    private var path = SealPattern.lian.path
+    /// 香粉、烧完的灰各是一整条，用显示范围控制露出哪一段；火线附近一小段单独生成。
+    private var powder: (ridge: RidgeMesh, mesh: PartialMesh)?
+    private var burnt: (ridge: RidgeMesh, mesh: PartialMesh)?
+    private let zone = ModelEntity()
+    private let incense = Entity()
+
+    /// 火点：点光源、光晕、火星都挂在这里。
+    private let ember = Entity()
+    private let halo = Entity()
+    private var smoke: [SmokeRibbon] = []
+
+    /// 画面上的燃烧进度，每帧向实际进度靠拢，火线就不会一秒跳一下。
+    private var shownProgress: Float = 0
+    /// 上次生成火线那一段时的样子，变化太小就不重做。
+    private var built: (progress: Float, burning: Bool)?
+    private var clock: Float = 0
+    private var seenTaps = 0
+    private var sinceTap: Float = 10
+
+    private enum Size {
+        /// 火线过渡段的长度，对应 ember 贴图的横向。
+        static let zone: Float = 0.032
+        /// 火线在过渡段里的位置（贴图里 0.815 处最亮）。
+        static let zoneFront: Float = 0.815
+        /// 模具悬空时离香灰的高度（米）。
+        static let moldLift: Float = 0.055
+        static let ashRadius: Float = AshBed.radius
+    }
+
+    /// 起篆后的粉脊。提得急，边就松散，脚下也多掉些粉。
+    private var powderShape: RidgeMesh.Shape {
+        RidgeMesh.Shape(width: state.look.mold.strokeWidth, height: 0.0029, roughness: 1 + 0.8 * state.haste, crumbs: 0.34 + 0.5 * state.haste, seed: 1)
+    }
+    /// 烧完的灰：矮一点、松一点，还保持着原来的形状。
+    private var burntShape: RidgeMesh.Shape {
+        RidgeMesh.Shape(width: state.look.mold.strokeWidth * 0.96, height: 0.0023, roughness: 1.7, crumbs: 0.10, seed: 1)
+    }
+
+    init(table: RitualTable) {
+        self.table = table
+        camera.camera.fieldOfViewOrientation = .horizontal
+        camera.camera.fieldOfViewInDegrees = Shot.fieldOfView
+        camera.camera.near = 0.05
+        camera.camera.far = 6
+        camera.transform = Shot.rest.transform
+        root.addChild(dish)
+        dish.addChild(incense)
+        root.addChild(bench.root)
+    }
+
+    // MARK: - 加载
+
+    func load() async {
+        guard assets == nil else { return }
+        let assets = await SceneAssets()
+        self.assets = assets
+
+        if let environment = assets.environment {
+            ibl.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0))
+        }
+        root.addChild(ibl)
+        let studio = Studio.build(assets: assets)
+        Studio.receiveEnvironment(studio, from: ibl)
+        root.addChild(studio)
+        bench.build(assets)
+        buildAsh(assets)
+        buildEmber(assets)
+        refresh(animated: false)
+    }
+
+    // MARK: - 状态
+
+    func apply(_ new: SceneState) {
+        guard new != state || look == nil else { return }
+        state = new
+        refresh(animated: true)
+    }
+
+    private func refresh(animated: Bool) {
+        guard let assets else { return }
+        let hasteChanged = state.haste != builtHaste
+        if state.look != look { applyLook(state.look, assets) } else if hasteChanged { buildIncense(state.look.powder, assets) }
+        if state.shot != shot {
+            // 第一次直接就位，之后缓缓移过去。
+            if shot == nil || !animated {
+                camera.transform = state.shot.transform
+            } else {
+                camera.move(to: state.shot.transform, relativeTo: nil, duration: 1.6, timingFunction: .easeInOut)
+            }
+            shot = state.shot
+        }
+        looseAsh?.entity.isEnabled = !state.isAshSmooth
+        let target = Float(min(max(state.burnProgress, 0), 1))
+        // 差得多说明是刚打开 App 或重新开始，直接跳过去。
+        if abs(target - shownProgress) > 0.03 {
+            // 锁屏很久再回来，火点会挪一大截：旧的烟不跟过去，从新的位置重新升起。
+            if state.isBurning { for s in smoke { s.clear() } }
+            shownProgress = target
+        } else if !state.isBurning {
+            shownProgress = target
+        }
+        showIncense()
+    }
+
+    /// 模具的位置。悬着时向镜头微微倾斜，看得见镂空的纹样。
+    private func moveMold(_ dt: Float) {
+        let target: Float
+        let speed: Float
+        switch state.step {
+        case .placeMold: (target, speed) = (1 - state.stepProgress, 2.4)
+        case .pourPowder, .levelPowder, .tapMold: (target, speed) = (0, 2.4)
+        // 起篆：手再快，模具也只能稳稳地升。
+        case .liftMold: (target, speed) = (state.stepProgress, 0.9)
+        case .lightIncense where moldLevel != nil: (target, speed) = (1.9, 1.5)
+        default: mold.isEnabled = false; moldLevel = nil; return
+        }
+        let now = moldLevel ?? (state.step == .placeMold ? 1.5 : target)
+        var next = now + min(max((target - now) * min(dt * 14, 1), -speed * dt), speed * dt)
+        if abs(next - target) < 0.0005 { next = target }
+        moldLevel = next
+        if state.step == .lightIncense, next > 1.85 { mold.isEnabled = false; moldLevel = nil; return }
+        mold.isEnabled = true
+        let isGripOff = state.step == .pourPowder || state.step == .levelPowder
+        gripLevel = min(max(gripLevel + (isGripOff ? dt : -dt) / 0.45, 0), 1)
+        moldGrip.isEnabled = gripLevel < 1
+        moldGrip.position.y = MoldModel.thickness + gripLevel * gripLevel * 0.05
+        moldGrip.orientation = simd_quatf(angle: gripLevel * 5, axis: [0, 1, 0])
+        if gripLevel > 0 { moldGrip.components.set(OpacityComponent(opacity: 1 - gripLevel)) } else { moldGrip.components.remove(OpacityComponent.self) }
+        // 敲一下，轻轻一颤。
+        let tremble = sinceTap < 0.25 ? sin(sinceTap * 150) * 0.00035 * exp(-sinceTap * 16) : 0
+        mold.transform = Transform(rotation: simd_quatf(angle: min(next, 1.2) * 0.22, axis: [1, 0, 0]),
+                                   translation: [tremble, next * Size.moldLift, next > 1 ? (next - 1) * 0.03 - next * 0.006 : -next * 0.006])
+        let opacity = min(max((1.85 - next) / 0.75, 0), 1)
+        if opacity != moldOpacity {
+            moldOpacity = opacity
+            if opacity < 1 { mold.components.set(OpacityComponent(opacity: opacity)) } else { mold.components.remove(OpacityComponent.self) }
+        }
+    }
+
+    /// 把灰和粉改动过的地方写进网格。
+    private func syncFields(_ dt: Float, _ assets: SceneAssets) {
+        if generation != table.generation {
+            generation = table.generation
+            spilled?.entity.removeFromParent()
+            spilled = nil
+            crumbs?.reset()
+        }
+        if !state.isAshSmooth, let patch = table.takeAshChanges() {
+            looseAsh?.update(patch) { [ash = table.ash] in ash.surface($0) }
+        }
+        if let powder = table.powder {
+            if spilled == nil, let look {
+                let t = look.powder.tint
+                let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
+                let outline = powder.outline
+                let mesh = FieldMesh(grid: powder.grid, radius: powder.grid.half, material: assets.dust("powder", tint: tint, tile: [4.3, 4.3])) {
+                    outline.distance($0) < -0.002
+                }
+                spilled = mesh
+                place(mesh.entity)
+                mesh.update(powder.grid.whole) { powder.surface($0) }
+            }
+            if let patch = table.takePowderChanges() { spilled?.update(patch) { powder.surface($0) } }
+        }
+        switch state.step {
+        case .pourPowder, .levelPowder:
+            spilled?.entity.isEnabled = true
+            spilled?.entity.position.y = 0
+        case .tapMold:
+            // 越敲粉越沉，和槽壁分开，露出成形的粉脊。
+            spilled?.entity.isEnabled = true
+            spilled?.entity.position.y = -0.0010 * state.stepProgress
+        default:
+            spilled?.entity.isEnabled = false
+        }
+
+        // 拨灰、压灰时一点点溅到炉沿上。
+        let dusted: Float = switch state.step {
+        case .loosenAsh: state.stepProgress * 0.8
+        case .pressAsh: 0.8 + 0.2 * state.stepProgress
+        case .sweepRim: 1
+        default: 0
+        }
+        crumbs?.step(dt, amount: dusted, rim: table.rim)
+        if state.step == nil { crumbs?.entity.isEnabled = false }
+    }
+
+    // MARK: - 换装备
+
+    private func applyLook(_ new: SceneLook, _ assets: SceneAssets) {
+        let old = look
+        look = new
+        if old?.censer != new.censer, !hasCustomCenser {
+            censer.removeFromParent()
+            censer = CenserModels.make(new.censer, assets: assets)
+            place(censer)
+            crumbs?.lip = CenserModels.lip(new.censer)
+            bench.setWare(new.censer, assets: assets)
+        }
+        if old?.tools != new.tools { bench.setTools(new.tools, assets: assets) }
+        if old?.tools.turntable != new.tools.turntable {
+            plate.removeFromParent()
+            plateBase.removeFromParent()
+            (plate, plateBase) = TurntableModel.make(new.tools.turntable, assets: assets)
+            place(plate)
+            root.addChild(plateBase)
+            Studio.receiveEnvironment(plateBase, from: ibl)
+        }
+        if old?.powder != new.powder || old?.tools != new.tools { bench.setPowder(new.powder, assets: assets) }
+        if old?.tools != new.tools || old?.censer != new.censer || old?.powder != new.powder {
+            Studio.receiveEnvironment(bench.root, from: ibl)
+        }
+        if old?.mold != new.mold {
+            path = new.mold.path
+            mold.removeFromParent()
+            (mold, moldGrip) = MoldModel.make(new.mold, path: path, assets: assets)
+            mold.isEnabled = false
+            gripLevel = 0
+            place(mold)
+        }
+        if old?.mold != new.mold || old?.powder != new.powder {
+            buildIncense(new.powder, assets)
+        }
+    }
+
+    /// 放进场景，投影子，并接上环境光。
+    private func place(_ entity: Entity) {
+        dish.addChild(entity)
+        Studio.receiveEnvironment(entity, from: ibl)
+    }
+
+    /// 换上正式的香炉模型（比如美术做好的 Censer.usdz）。
+    ///
+    /// 模型的约定：单位米，绕 y 轴居中，香灰表面所在的高度是 y = 0，炉口内半径约 0.1 米。
+    /// 香灰、香篆、模具仍由代码生成，只替换炉子本身。
+    func replaceCenser(with model: Entity) {
+        hasCustomCenser = true
+        censer.removeFromParent()
+        censer = model
+        place(censer)
+    }
+
+    // MARK: - 香灰
+
+    private func buildAsh(_ assets: SceneAssets) {
+        let material = assets.dust("ash")
+        let flat = SurfaceMesh.disc(radius: Size.ashRadius, rings: 48, segments: 160) { AshBed.creep($0) }
+        if let mesh = flat.resource(name: "ash") { place(ModelEntity(mesh: mesh, materials: [material])) }
+
+        let tint = UIColor(red: 0.98, green: 0.965, blue: 0.945, alpha: 1)
+        let loose = FieldMesh(grid: table.ash.grid, radius: Size.ashRadius, material: assets.dust("loose", tint: tint, tile: [3, 3])) {
+            simd_length($0) < Size.ashRadius
+        }
+        looseAsh = loose
+        place(loose.entity)
+        let crumbs = RimCrumbs(count: 900, material: assets.dust("loose", tint: tint))
+        self.crumbs = crumbs
+        place(crumbs.entity)
+    }
+
+    // MARK: - 香篆
+
+    private var builtHaste: Float = 0
+
+    private func buildIncense(_ style: PowderStyle, _ assets: SceneAssets) {
+        builtHaste = state.haste
+        powder?.mesh.entity.removeFromParent()
+        burnt?.mesh.entity.removeFromParent()
+        let t = style.tint
+        let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
+
+        let raw = RidgeMesh(path: path, shape: powderShape)
+        let rawMesh = PartialMesh(raw.surface, material: assets.dust("powder", tint: tint))
+        powder = (raw, rawMesh)
+        let ash = RidgeMesh(path: path, shape: burntShape)
+        let ashMesh = PartialMesh(ash.surface, material: assets.dust("burnt"))
+        burnt = (ash, ashMesh)
+
+        for entity in [rawMesh.entity, ashMesh.entity, zone] { incense.addChild(entity) }
+        Studio.receiveEnvironment(incense, from: ibl)
+        built = nil
+    }
+
+    /// 按 `shownProgress` 显示：灰、火线、没烧到的粉。
+    private func showIncense() {
+        incense.isEnabled = state.showsIncense
+        ember.isEnabled = state.isBurning && state.showsIncense
+        guard let powder, let burnt, let assets, let look, state.showsIncense else { return }
+
+        if state.step == .loosenAsh || state.step == nil && !state.isAshSmooth {
+            showOldSeal(powder, burnt)
+            return
+        }
+        let p = shownProgress
+        if p <= 0 && !state.isBurning {
+            powder.mesh.show(0..<powder.ridge.surface.indices.count)
+            burnt.mesh.show(0..<0)
+            zone.isEnabled = false
+            built = nil
+            return
+        }
+        if p >= 1 {
+            powder.mesh.show(0..<0)
+            burnt.mesh.show(0..<burnt.ridge.surface.indices.count)
+            zone.isEnabled = false
+            built = nil
+            return
+        }
+        // 火线移动不到 0.2 毫米时画面看不出变化，不重做。
+        if let built, built.burning == state.isBurning, abs(built.progress - p) * path.length < 0.0002 { return }
+        let relight = built?.burning != state.isBurning
+        built = (p, state.isBurning)
+
+        let length = path.length
+        let start = p - Size.zone * Size.zoneFront / length
+        let end = p + Size.zone * (1 - Size.zoneFront) / length
+        let lo = max(start, 0), hi = min(end, 1)
+        burnt.mesh.show(0..<burnt.ridge.indexOffset(at: lo, rounding: .up))
+        powder.mesh.show(powder.ridge.indexOffset(at: hi, rounding: .down)..<powder.ridge.surface.indices.count)
+
+        // 火线这一段：形状从灰过渡到粉，贴图按离火线的距离铺。
+        func u(_ t: Float) -> Float { (lo + (hi - lo) * t - start) / (end - start) }
+        let fresh = powderShape, spent = burntShape
+        let ridge = RidgeMesh(path: path, range: lo...hi, shape: fresh, textureLength: nil) { t in
+            let k = min(max((u(t) - 0.45) / 0.42, 0), 1)
+            let a = spent, b = fresh
+            // 火线后面刚塌下去的一点凹陷。
+            let dip = 0.10 * exp(-pow((u(t) - 0.70) / 0.09, 2))
+            return .init(width: simd_mix(a.width, b.width, k), height: simd_mix(a.height, b.height, k) * (1 - dip),
+                         roughness: simd_mix(a.roughness, b.roughness, k) + dip * 5, crumbs: 0, seed: a.seed)
+        }
+        var surface = ridge.surface
+        for i in surface.uvs.indices { surface.uvs[i].x = u(surface.uvs[i].x) }
+        if let mesh = surface.resource(name: "zone") {
+            if relight || zone.model == nil {
+                zone.model = ModelComponent(mesh: mesh, materials: [assets.emberZone(look.powder, lit: state.isBurning)])
+            } else {
+                zone.model?.mesh = mesh
+            }
+            zone.isEnabled = true
+        }
+        let tip = path.point(at: p)
+        ember.position = [tip.x, 0.0030, tip.y]
+    }
+
+    /// 上一炉留下的香篆：香箸拨到哪里，哪里就散进灰里。
+    private func showOldSeal(_ powder: (ridge: RidgeMesh, mesh: PartialMesh), _ burnt: (ridge: RidgeMesh, mesh: PartialMesh)) {
+        let p = shownProgress
+        var ashes: [Range<Int>] = [], raw: [Range<Int>] = []
+        func add(_ list: inout [Range<Int>], _ ridge: RidgeMesh, _ a: Float, _ b: Float) {
+            guard b > a else { return }
+            let range = ridge.indexOffset(at: a)..<ridge.indexOffset(at: b)
+            if let last = list.last, last.upperBound == range.lowerBound { list[list.count - 1] = last.lowerBound..<range.upperBound } else { list.append(range) }
+        }
+        let count = Float(table.isSealBroken.count)
+        for (k, isBroken) in table.isSealBroken.enumerated() where !isBroken {
+            let a = Float(k) / count, b = Float(k + 1) / count
+            add(&ashes, burnt.ridge, a, min(b, p))
+            add(&raw, powder.ridge, max(a, p), b)
+        }
+        burnt.mesh.show(ashes)
+        powder.mesh.show(raw)
+        zone.isEnabled = false
+        built = nil
+    }
+
+    // MARK: - 火和烟
+
+    private func buildEmber(_ assets: SceneAssets) {
+        let glowLight = Entity()
+        glowLight.name = "light"
+        glowLight.position.y = 0.0045
+        ember.addChild(glowLight)
+
+        halo.components.set(ModelComponent(mesh: .generatePlane(width: 0.034, height: 0.034), materials: [assets.halo()]))
+        halo.components.set(BillboardComponent())
+        halo.position.y = 0.0015
+        ember.addChild(halo)
+        ember.addChild(SceneEffects.sparks())
+        incense.addChild(ember)
+
+        for (life, width, seed, opacity): (Float, Float, Float, Float) in [(4.6, 0.0105, 0.3, 0.60), (4.0, 0.0070, 4.1, 0.45)] {
+            let tint = UIColor(red: 0.60, green: 0.61, blue: 0.64, alpha: 1)
+            let ribbon = SmokeRibbon(material: assets.overlay("smoke", tint: tint, opacity: opacity), lifetime: life, width: width, seed: seed)
+            smoke.append(ribbon)
+            root.addChild(ribbon.entity)
+        }
+    }
+
+    /// 每帧调用：火线缓缓前移、火光跳动、烟上升。
+    func step(_ dt: Float) {
+        guard let assets else { return }
+        let dt = min(dt, 0.1)
+        clock += dt
+        sinceTap += dt
+        table.frame(dt)
+        if table.taps != seenTaps { seenTaps = table.taps; sinceTap = 0 }
+        syncFields(dt, assets)
+        moveMold(dt)
+        dish.orientation = simd_quatf(angle: table.turntable.angle, axis: [0, 1, 0])
+        #if DEBUG
+        if let category = ScenePreview.showcase {
+            for child in dish.children where child !== plate { child.isEnabled = false }
+            if category != .turntable { plate.isEnabled = false; plateBase.isEnabled = false }
+            bench.showcase(category, camera: camera)
+            return
+        }
+        #endif
+        bench.step(dt, state: state, table: table, eye: camera.position)
+        if state.step == .loosenAsh, state.showsIncense { showIncense() }
+        if state.isBurning {
+            let target = Float(min(max(state.burnProgress, 0), 1))
+            shownProgress += (target - shownProgress) * min(dt * 1.6, 1)
+            showIncense()
+
+            // 几个不同频率的正弦叠起来，看上去像不规则的呼吸。
+            let wobble = 0.5 * sin(clock * 2.3) + 0.3 * sin(clock * 5.1 + 1.7) + 0.2 * sin(clock * 11.3 + 0.4)
+            let light = ember.children.first { $0.name == "light" }
+            var point = PointLightComponent(color: UIColor(red: 1, green: 0.46, blue: 0.15, alpha: 1), intensity: 13 * (1 + 0.22 * wobble))
+            point.attenuationRadius = 0.055
+            light?.components.set(point)
+            halo.scale = SIMD3(repeating: 1 + 0.07 * wobble)
+        }
+        // 点香时烟从线香的火头上起，点着后换到香篆上。
+        let tip = state.isBurning ? nil : bench.stickTip
+        let source = (tip ?? ember).position(relativeTo: nil)
+        for (i, s) in smoke.enumerated() {
+            s.isEmitting = tip != nil && i == 0 || state.isBurning && state.showsIncense
+            s.step(dt, source: source + [0, 0.0006, 0], eye: camera.position)
+        }
+    }
+
+    /// 屏幕上的一点，落在灰面那个高度的哪里：(x, z)。按桌面的方向算，不跟着炉子转。
+    func deskPoint(at location: CGPoint, in size: CGSize) -> SIMD2<Float> {
+        guard size.width > 0 else { return .zero }
+        let half = tan(Shot.fieldOfView / 2 * .pi / 180)
+        let x = Float(location.x / size.width * 2 - 1) * half
+        let y = Float(1 - location.y / size.height * 2) * half * Float(size.height / size.width)
+        let ray = camera.orientation.act(simd_normalize([x, y, -1]))
+        guard ray.y < -0.01 else { return .zero }
+        let hit = camera.position - ray * (camera.position.y / ray.y)
+        return [hit.x, hit.z]
+    }
+}

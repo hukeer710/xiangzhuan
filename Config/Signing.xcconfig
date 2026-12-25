@@ -1,0 +1,5 @@
+// 签名团队 ID 不进仓库。
+// 要装到真机：在本目录新建 Signing.local.xcconfig（已被 git 忽略），写一行
+//   DEVELOPMENT_TEAM = 你的团队 ID
+// 不要在 Xcode 的 Signing & Capabilities 里选 Team，否则 ID 会写回 project.pbxproj。
+#include? "Signing.local.xcconfig"

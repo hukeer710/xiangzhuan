@@ -1,0 +1,291 @@
+import IncenseGeometry
+import RealityKit
+import SwiftUI
+import UIKit
+
+/// 篆模：一块真正镂空的圆铜板，槽的形状就是香篆。外沿一道立边，当中旋一只提柄。
+@MainActor
+enum MoldModel {
+    /// 板厚。香粉要填到和板面平齐，所以比粉脊略高一点。
+    static let thickness: Float = 0.0032
+    /// 外沿立边的总高。
+    static let borderHeight: Float = 0.0054
+
+    /// 返回（整块模具, 其中可以旋下来的提柄）。
+    static func make(_ pattern: SealPattern, path: IncensePath, assets: SceneAssets) -> (mold: Entity, grip: Entity) {
+        // 俯视的 (x, z) → 挤出用的 (x, y)：挤出后绕 x 轴转 -90°，y 朝里。用毫米算，曲线才够细。
+        func flat(_ p: SIMD2<Float>) -> CGPoint { CGPoint(x: Double(p.x) * 1000, y: Double(-p.y) * 1000) }
+        let line = CGMutablePath()
+        line.addLines(between: path.points.map(flat))
+        let slot = line.copy(strokingWithWidth: CGFloat(pattern.slotWidth) * 1000, lineCap: .round, lineJoin: .round, miterLimit: 2)
+            .flattened(threshold: 0.03)
+        let radius = CGFloat(pattern.diameter) * 500
+        let plate = circle(radius).subtracting(slot.normalized(using: .winding), using: .winding)
+
+        // 白铜没有黄铜的颜色，只有灰白的亮。
+        let material = pattern.isAdvanced
+            ? assets.surface("brass", tint: UIColor(red: 0.84, green: 0.82, blue: 0.78, alpha: 1), usesColorMap: false, metallic: 1, roughness: 0.95, tile: [9, 9])
+            : assets.surface("brass", metallic: 1, tile: [9, 9])
+
+        let mold = Entity()
+        mold.addChild(extrude(Path(plate), depth: thickness, chamfer: 0.00028, material))
+        // 外沿一道立边，香粉不会洒出去，也好用手拿。
+        let rim = circle(radius).subtracting(circle(radius - 2.2), using: .winding)
+        mold.addChild(extrude(Path(rim), depth: borderHeight, chamfer: 0.0006, material))
+
+        let grip = post(height: 0.026 + pattern.diameter * 0.07, isAdvanced: pattern.isAdvanced, material, assets)
+        grip.position.y = thickness
+        mold.addChild(grip)
+        return (mold, grip)
+    }
+
+    /// 车出来的提柄：底下一只圆托，铜的束腰，上头一截木头圆钮。底面在原点。
+    private static func post(height h: Float, isAdvanced: Bool, _ metal: PhysicallyBasedMaterial, _ assets: SceneAssets) -> Entity {
+        var metal = metal
+        metal.textureCoordinateTransform = .init(scale: [1, 0.5])
+        var wood = assets.surface("wood", tint: isAdvanced ? UIColor(red: 0.55, green: 0.42, blue: 0.38, alpha: 1) : UIColor(red: 1.0, green: 0.72, blue: 0.58, alpha: 1), roughness: 0.7, tile: [0.6, 0.25])
+        wood.clearcoat = 0.5
+        wood.clearcoatRoughness = 0.2
+        let grip = Entity()
+        func add(_ profile: [SIMD2<Float>], _ m: PhysicallyBasedMaterial) {
+            let s = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile(profile, subdivisions: 6), segments: 64)
+            if let mesh = s.resource(name: "grip") { grip.addChild(ModelEntity(mesh: mesh, materials: [m])) }
+        }
+        add([[0.0074, 0], [0.0078, 0.0006], [0.0072, 0.0014], [0.0046, 0.0022], [0.0030, 0.0044], [0.0026, 0.0080], [0.0030, h * 0.40], [0.0046, h * 0.44], [0.0048, h * 0.47], [0.0036, h * 0.49]], metal)
+        add([[0.0036, h * 0.49], [0.0042, h * 0.52], [0.0046, h * 0.62], [0.0052, h * 0.74], [0.0060, h * 0.85], [0.0056, h * 0.95], [0.0034, h], [0, h * 1.01]], wood)
+        return grip
+    }
+
+    /// 毫米。
+    private static func circle(_ r: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let n = 240
+        path.addLines(between: (0..<n).map { let a = CGFloat($0) / CGFloat(n) * 2 * .pi; return CGPoint(x: cos(a) * r, y: sin(a) * r) })
+        path.closeSubpath()
+        return path
+    }
+
+    /// - Parameter crown: 平面微微鼓起的程度。平得像玻璃的铜片只反一种光，稍微鼓一点才有明暗过渡。
+    static func extrude(_ path: Path, depth: Float, chamfer: Float, crown: Float = 0, _ material: PhysicallyBasedMaterial) -> Entity {
+        var options = MeshResource.ShapeExtrusionOptions()
+        options.extrusionMethod = .linear(depth: depth * 1000)
+        options.chamferRadius = chamfer * 1000
+        options.chamferMode = .both
+        // 轮廓已经全部化成短直线。
+        options.boundaryResolution = .uniformSegmentsPerSpan(segmentCount: 1)
+        guard let mesh = try? MeshResource(extruding: path, extrusionOptions: options), let flat = planarUV(mesh, crown: crown) else { return Entity() }
+        let holder = Entity()
+        let model = ModelEntity(mesh: flat, materials: [material])
+        model.scale = SIMD3(repeating: 0.001)
+        model.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
+        // 挤出后前后居中，抬到底面贴着 y = 0。
+        model.position.y = -mesh.bounds.min.z * 0.001
+        holder.addChild(model)
+        return holder
+    }
+
+    /// 贴图坐标改成俯视投影：0.1 米一格，板面、边框、槽壁上的纹理才接得上。
+    private static func planarUV(_ mesh: MeshResource, crown: Float) -> MeshResource? {
+        var contents = mesh.contents
+        let middle = mesh.bounds.center, half = max(mesh.bounds.extents.x, mesh.bounds.extents.y) / 2
+        contents.models = MeshModelCollection(contents.models.map { model in
+            var model = model
+            model.parts = MeshPartCollection(model.parts.map { part in
+                var part = part
+                let normals = part.normals.map { Array($0) }
+                part.textureCoordinates = MeshBuffers.TextureCoordinates(part.positions.enumerated().map { i, p in
+                    // 竖直的面加上高度，免得拉成条纹。
+                    let steep = normals.map { 1 - abs($0[i].z) } ?? 0
+                    return SIMD2(p.x + p.z * steep, p.y + p.z * steep) / 1000
+                })
+                if crown > 0, let normals {
+                    part.normals = MeshBuffers.Normals(part.positions.enumerated().map { i, p in
+                        let n = normals[i], away = (p - middle) / half * crown
+                        return abs(n.z) > 0.9 ? simd_normalize(n + [away.x, away.y, 0]) : n
+                    })
+                }
+                part.tangents = nil
+                part.bitangents = nil
+                return part
+            })
+            return model
+        })
+        return try? MeshResource.generate(from: contents)
+    }
+}
+
+/// 灰押：圆片、扇面、莲纹圆片三种。原点在拿柄的手底下那一点，压灰的面在 y = 0。
+///
+/// 圆片的柄朝 +x；扇面从原点伸向 +x，柄朝 -x。
+@MainActor
+enum TamperModel {
+    static let reach: Float = 0.086
+    static let halfAngle: Float = 0.27
+    /// 圆片灰押的柄尾。
+    private static let tail = SIMD3<Float>(0.158, 0.066, 0)
+
+    static func make(_ style: TamperStyle, assets: SceneAssets) -> Entity {
+        let brass = assets.surface("brass", metallic: 1, tile: [1, 1])
+        let tool = Entity()
+        switch style {
+        case .round:
+            disc(tool, radius: 0.020, brass)
+            let wood = assets.surface("wood", tint: UIColor(red: 0.80, green: 0.58, blue: 0.50, alpha: 1), roughness: 0.8, tile: [0.6, 1])
+            handle(tool, neck: brass, grip: wood, assets)
+        case .lotus:
+            let silver = assets.surface("brass", tint: UIColor(red: 0.84, green: 0.82, blue: 0.78, alpha: 1), usesColorMap: false, metallic: 1, roughness: 0.95)
+            disc(tool, radius: 0.030, silver)
+            lotus(tool, brass)
+            handle(tool, neck: silver, grip: nil, assets)
+        case .fan:
+            // 扇面：圆角的厚板，上面微微鼓起，边缘磨圆。
+            let thick: Float = 0.0030
+            if let mesh = blade(thickness: thick).resource() { tool.addChild(ModelEntity(mesh: mesh, materials: [brass])) }
+            // 弯柄：从扇面中部贴着起来，向后上方翘。
+            let points = ToolKit.curve([0.044, thick - 0.0005, 0], [0.014, thick + 0.0002, 0], [-0.006, 0.013, 0], [-0.080, 0.034, 0], steps: 40)
+            let shaft = SurfaceMesh.tube(along: points, side: [0, 0, 1], segments: 24) { t in
+                let swell = 0.0021 + 0.0016 * sin(min(t * 1.15, 1) * .pi * 0.62)
+                return [swell * 1.25, swell]
+            }
+            let wood = assets.surface("wood", tint: UIColor(red: 0.75, green: 0.55, blue: 0.5, alpha: 1), roughness: 0.8)
+            if let mesh = shaft.resource() { tool.addChild(ModelEntity(mesh: mesh, materials: [wood])) }
+        }
+        return tool
+    }
+
+    /// 压灰的圆片：边上磨圆，背面当中鼓一个座子接柄。
+    private static func disc(_ tool: Entity, radius r: Float, _ material: PhysicallyBasedMaterial) {
+        let profile: [SIMD2<Float>] = [
+            [0, 0], [r - 0.0016, 0], [r - 0.0002, 0.0008], [r, 0.0018], [r - 0.0010, 0.0028], [r * 0.80, 0.0032], [r * 0.45, 0.0036],
+            [0.0062, 0.0044], [0.0046, 0.0066], [0.0040, 0.0090], [0, 0.0094],
+        ]
+        let s = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile(profile, subdivisions: 6), segments: 96)
+        if let mesh = s.resource(name: "tamper") { tool.addChild(ModelEntity(mesh: mesh, materials: [material])) }
+    }
+
+    /// 背面錾的一朵莲：外十二瓣、里八瓣，瓣瓣相挨，边上起一道棱，当中微凹，正中一圈莲子。
+    private static func lotus(_ tool: Entity, _ material: PhysicallyBasedMaterial) {
+        /// 一层花瓣在 `p` 处鼓多高；瓣外为 0。
+        func layer(_ p: SIMD2<Float>, count: Float, from r0: Float, to r1: Float, shift: Float) -> Float {
+            let r = simd_length(p), t = (r - r0) / (r1 - r0)
+            guard t > 0, t < 1 else { return 0 }
+            let step = 2 * .pi / count
+            var a = atan2(p.y, p.x) / step + shift
+            a = (a - a.rounded()) * step
+            // 瓣身占满分到的角度，到外端收成一个尖。
+            let shoulder: Float = 0.52
+            let k = max((t - shoulder) / (1 - shoulder), 0)
+            let wide = r1 * 0.5 * step * 0.95 * (t < shoulder ? 0.72 + 0.28 * (t / shoulder) : 1) * (1 - pow(k, 1.7))
+            let side = abs(r * sin(a)) / max(min(wide, r * tan(step / 2) * 0.97), 1e-6)
+            guard side < 1 else { return 0 }
+            let inside = min((1 - side) / 0.20, 1), rise = inside * inside * (3 - 2 * inside)
+            // 边棱高、瓣心凹，中间一道细筋。
+            let hollow = 0.34 * (1 - side * side), rib = 0.16 * exp(-side * side / 0.010) * (1 - k)
+            return rise * (1 - hollow + rib)
+        }
+        var flower = SurfaceMesh.disc(radius: 0.0282, rings: 110, segments: 360) { p in
+            let r = simd_length(p)
+            let outer = layer(p, count: 12, from: 0.0120, to: 0.0276, shift: 0) * 0.0011
+            let inner = layer(p, count: 8, from: 0.0064, to: 0.0185, shift: 0.5) * 0.0011
+            // 底子跟着灰押的背面，往中间略高。
+            let ground = 0.0031 + 0.0007 * max(1 - r / 0.0282, 0)
+            return ground + (inner > 0 ? 0.0006 + inner : outer)
+        }
+        // 最外圈往下收，埋进盘面里。
+        flower.positions = flower.positions.map { p in
+            simd_length(SIMD2(p.x, p.z)) > 0.0281 ? [p.x, 0.0016, p.z] : p
+        }
+        if let mesh = flower.resource(name: "lotus") { tool.addChild(ModelEntity(mesh: mesh, materials: [material])) }
+        var seeds = SurfaceMesh()
+        let seed = SurfaceMesh.disc(radius: 0.00062, rings: 5, segments: 14) { q in
+            let d = min(simd_length(q) / 0.00062, 1)
+            return 0.0006 * (1 - d * d).squareRoot()
+        }
+        for k in 0..<16 {
+            let a = Float(k) / 16 * 2 * .pi
+            seeds.append(seed, transform: simd_float4x4(columns: ([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [cos(a) * 0.0068, 0.0042, sin(a) * 0.0068, 1])))
+        }
+        if let mesh = seeds.resource(name: "seeds") { tool.addChild(ModelEntity(mesh: mesh, materials: [material])) }
+    }
+
+    /// 长柄：从座子上陡陡地起来，再向后平伸，越过炉沿。`grip` 为空时整根是带竹节的铜柄。
+    private static func handle(_ tool: Entity, neck: PhysicallyBasedMaterial, grip: PhysicallyBasedMaterial?, _ assets: SceneAssets) {
+        let line = ToolKit.curve([0, 0.0085, 0], [0.004, 0.030, 0], [0.034, 0.031, 0], tail, steps: 60)
+        let split = grip == nil ? line.count - 1 : 30
+        tool.addChild(ToolKit.rod(Array(line[0...split]), side: [0, 0, 1], neck) { t in
+            let node: Float = grip == nil ? ToolKit.node(t, count: 6) * 0.0006 : 0
+            return SIMD2(repeating: 0.0017 + 0.0007 * t + node)
+        })
+        guard let grip else { return }
+        tool.addChild(ToolKit.rod(Array(line[split...]), side: [0, 0, 1], grip) { t in SIMD2(repeating: 0.0027 + 0.0011 * sin(t * .pi * 0.8)) })
+    }
+
+    /// 平时搁在桌上的样子，y = 0 是桌面。扇面平放，柄架在搁子上；圆片侧立着，一边和柄尾着地。
+    static func rest(_ style: TamperStyle) -> Transform {
+        guard case let .disc(radius) = style.blade else { return Transform(translation: [0, 0.0004, 0]) }
+        // 圆片的下沿和柄尾同时着地时的倾角。
+        let run = tail.x - radius, rise = tail.y - 0.003
+        let tilt = atan2(rise, run)
+        return Transform(rotation: simd_quatf(angle: -tilt, axis: [0, 0, 1]), translation: [-0.055, radius * sin(tilt) + 0.0002, 0])
+    }
+
+    /// 搁子：托住柄尾的小束腰座。原点在底面中心，要放在柄的 `restX` 处。
+    static let restX: Float = -0.052
+    static func stand(assets: SceneAssets) -> Entity {
+        let profile: [SIMD2<Float>] = [
+            [0, 0], [0.0098, 0], [0.0106, 0.0010], [0.0100, 0.0024], [0.0070, 0.0050], [0.0050, 0.0085],
+            [0.0054, 0.0125], [0.0076, 0.0155], [0.0084, 0.0170], [0.0078, 0.0182], [0.0050, 0.0176], [0, 0.0170],
+        ]
+        let surface = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile(profile, subdivisions: 6), segments: 64)
+        let metal = assets.surface("bronze", metallic: 1, tile: [0.5, 0.3])
+        guard let mesh = surface.resource(name: "stand") else { return Entity() }
+        return ModelEntity(mesh: mesh, materials: [metal])
+    }
+
+    /// 扇面的网格：从中线向外一圈圈铺开，越靠边越薄。贴图沿扇骨方向铺，竹纹就是放射状的。
+    private static func blade(thickness: Float) -> SurfaceMesh {
+        // 圆角扇形的边界：在 (离圆心的距离, 角度) 上取一个圆角矩形。
+        let r0: Float = 0.010, r1 = reach
+        let middle = (r0 + r1) / 2, half = (r1 - r0) / 2
+        let around = 160
+        let levels: [Float] = [0, 0.35, 0.60, 0.78, 0.88, 0.94, 0.975, 0.993, 1]
+        func point(_ level: Float, _ k: Int) -> SIMD2<Float> {
+            let a = Float(k % around) / Float(around) * 2 * .pi
+            // 超椭圆：指数越大越接近矩形。
+            let e: Float = 2 / 7
+            let x = copysign(pow(abs(cos(a)), e), cos(a)) * level
+            let y = copysign(pow(abs(sin(a)), e), sin(a)) * level
+            let r = middle + half * x
+            return SIMD2(cos(y * halfAngle), sin(y * halfAngle)) * r
+        }
+        func height(_ level: Float) -> Float { sqrt(max(1 - pow(level, 9), 0)) * (1 + 0.10 * (1 - level * level)) }
+        var mesh = SurfaceMesh()
+        for side: Float in [1, -1] {
+            let base = UInt32(mesh.positions.count)
+            for level in levels {
+                for k in 0...around {
+                    let p = point(level, k)
+                    let y = thickness / 2 + side * thickness / 2 * height(level) / 1.1
+                    mesh.positions.append([p.x, y, p.y])
+                    // 边缘的法线逐渐转向外侧。
+                    let outward = simd_normalize(point(1, k) - point(0.9, k))
+                    let bend = pow(level, 7) * 1.5
+                    let n = simd_normalize(SIMD3(outward.x * bend, side, outward.y * bend))
+                    mesh.normals.append(n)
+                    let q = simd_normalize(SIMD3(p.x, 0, p.y))
+                    let t = simd_normalize(simd_cross([0, 1, 0], q))
+                    mesh.tangents.append(simd_normalize(t - n * simd_dot(t, n)))
+                    mesh.bitangents.append(simd_normalize(q - n * simd_dot(q, n)))
+                    mesh.uvs.append([atan2(p.y, p.x) * 0.06 / 0.1, simd_length(p) / 0.1])
+                }
+            }
+            let c = UInt32(around + 1)
+            for i in 0..<UInt32(levels.count - 1) {
+                for k in 0..<UInt32(around) {
+                    mesh.addQuad(base + i * c + k, base + i * c + k + 1, base + (i + 1) * c + k + 1, base + (i + 1) * c + k)
+                }
+            }
+        }
+        return mesh
+    }
+}

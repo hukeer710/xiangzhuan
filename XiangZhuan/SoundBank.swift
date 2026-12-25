@@ -1,0 +1,40 @@
+import AVFoundation
+
+/// 打包在 App 里的声音。大多剪自 Freesound 的 CC0 录音，见 `Tools/cut_sounds.py`；想换就同名替换文件。
+enum SoundBank {
+    static let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+
+    static func load(_ name: String) -> AVAudioPCMBuffer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
+              let file = try? AVAudioFile(forReading: url),
+              file.processingFormat == format,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buffer)) != nil
+        else {
+            assertionFailure("读不出声音 \(name)")
+            return nil
+        }
+        return buffer
+    }
+}
+
+/// 一段首尾相接、一直循环的声音。
+@MainActor
+final class SoundLoop {
+    let node = AVAudioPlayerNode()
+    private let buffer: AVAudioPCMBuffer?
+
+    init(_ name: String, in engine: AVAudioEngine, to output: AVAudioNode) {
+        buffer = SoundBank.load(name)
+        engine.attach(node)
+        engine.connect(node, to: output, format: SoundBank.format)
+    }
+
+    /// 引擎每次重新转起来以后都要叫一次。
+    func restart() {
+        guard let buffer else { return }
+        node.stop()
+        node.scheduleBuffer(buffer, at: nil, options: .loops)
+        node.play()
+    }
+}

@@ -1,0 +1,133 @@
+import Foundation
+import IncenseGeometry
+import Testing
+@testable import FocusEngine
+
+@Suite("收藏与解锁")
+struct CollectionTests {
+    private func item(_ id: String) throws -> CollectionItem { try #require(Catalog.item(id: id)) }
+
+    @Test func 每类第一件一开始就有_而且还有别的可以解锁() {
+        for category in CollectionCategory.allCases {
+            let items = Catalog.items(in: category)
+            #expect(items[0].rule == .free)
+            #expect(items.count >= 2)
+            #expect(items.contains { $0.rule != .free })
+        }
+    }
+
+    @Test func id不重复() {
+        #expect(Set(Catalog.all.map(\.id)).count == Catalog.all.count)
+    }
+
+    // MARK: 篆模和时长
+
+    @Test func 一开始的篆模就覆盖十分钟到两小时() {
+        let free = Catalog.items(in: .mold).filter { $0.rule == .free }.compactMap(\.minutes)
+        for minutes in stride(from: 10, through: 120, by: 5) {
+            #expect(free.contains { $0.contains(minutes) }, "\(minutes) 分钟没有对应的模具")
+        }
+    }
+
+    @Test func 每块篆模的时长范围不能太宽() {
+        for mold in Catalog.items(in: .mold) {
+            let range = mold.minutes!
+            #expect(Double(range.upperBound) <= Double(range.lowerBound) * 1.7)
+            #expect(mold.minuteChoices.count >= 2)
+        }
+    }
+
+    /// 时长要由香篆的长短说了算：换算成真实尺寸后，每分钟烧的长度都差不多。
+    @Test func 香篆越长烧得越久() throws {
+        for mold in Catalog.items(in: .mold) {
+            let pattern = try #require(SealPattern(rawValue: String(mold.id.dropFirst(5))), "\(mold.id) 没有图样")
+            let centimeters = Double(pattern.path.length) * 100 / 1.65
+            let middle = Double(mold.minutes!.lowerBound + mold.minutes!.upperBound) / 2
+            #expect((0.6...1.4).contains(centimeters / middle), "\(mold.name) 每分钟烧 \(centimeters / middle) 厘米")
+        }
+        #expect(Set(SealPattern.allCases.map { "mold." + $0.rawValue }) == Set(Catalog.items(in: .mold).map(\.id)))
+    }
+
+    @Test func 模具大的时长一定更长() throws {
+        let molds = Catalog.items(in: .mold).sorted { $0.minutes!.lowerBound < $1.minutes!.lowerBound }
+        let sizes = try molds.map { try #require(SealPattern(rawValue: String($0.id.dropFirst(5)))).diameter }
+        #expect(sizes == sizes.sorted())
+    }
+
+    @Test func 时长只能在模具的范围里选() throws {
+        var loadout = Loadout()
+        #expect(loadout.minutes == 25)
+        loadout.minutes = 35
+        #expect(loadout.minutes == 35)
+        loadout.minutes = 300
+        #expect(loadout.minutes == 40)
+        // 换一块模具，时长跟着换；换回来还记得上次选的。
+        loadout.equip(try item("mold.fu"))
+        #expect(loadout.minutes == 90)
+        loadout.equip(try item("mold.lian"))
+        #expect(loadout.minutes == 40)
+    }
+
+    // MARK: 解锁
+
+    @Test func 三种门槛各算各的() throws {
+        let hulu = try item("mold.hulu"), fan = try item("tamper.fan"), qiaoer = try item("censer.qiaoer")
+        let p = Practice(completed: 6, handmade: 2, minutes: 150, perMold: ["mold.yun": 4, "mold.lian": 2])
+        #expect(!Unlocks.isUnlocked(hulu, p))
+        #expect(Unlocks.hint(for: hulu, p) == "再用祥云篆烧完 1 炉")
+        #expect(Unlocks.hint(for: fan, p) == "再亲手打 4 炉")
+        #expect(Unlocks.isUnlocked(qiaoer, p))
+        #expect(Unlocks.hint(for: qiaoer, p) == nil)
+        #expect(Unlocks.hint(for: try item("censer.li"), p) == "再专注 3.5 小时")
+    }
+
+    @Test func 新解锁() {
+        let before = Practice(completed: 1, handmade: 1, minutes: 55), after = Practice(completed: 2, handmade: 2, minutes: 80)
+        #expect(Unlocks.newlyUnlocked(from: before, to: after).map(\.id) == ["incense.sandal", "spoon.willow"])
+        #expect(Unlocks.newlyUnlocked(from: after, to: after).isEmpty)
+    }
+
+    @Test func 每样工具都有得解锁_而且解锁是错开的() {
+        var counts: [Int] = []
+        for category in CollectionCategory.tools {
+            for item in Catalog.items(in: category) {
+                if case let .handmade(n) = item.rule { counts.append(n) }
+            }
+            #expect(Catalog.items(in: category).count >= 2)
+        }
+        #expect(Set(counts).count == counts.count)
+    }
+
+    @Test func 下一件挑最接近的() {
+        #expect(Unlocks.next(Practice())?.id == "spoon.willow" || Unlocks.next(Practice())?.id == "mold.hulu")
+        #expect(Unlocks.next(Practice(completed: 4, handmade: 0, minutes: 40, perMold: ["mold.yun": 4]))?.id == "mold.hulu")
+        let all = Practice(completed: 999, handmade: 999, minutes: 99999, perMold: Dictionary(uniqueKeysWithValues: Catalog.items(in: .mold).map { ($0.id, 99) }))
+        #expect(Unlocks.next(all) == nil)
+    }
+
+    @Test func 时长的写法() {
+        #expect(Unlocks.duration(40) == "40 分钟")
+        #expect(Unlocks.duration(60) == "1 小时")
+        #expect(Unlocks.duration(90) == "1.5 小时")
+        #expect(Unlocks.duration(61) == "1.1 小时")
+    }
+
+    @Test func 没解锁的换回默认款() throws {
+        var loadout = Loadout()
+        loadout.equip(try item("censer.gilt"))
+        loadout.equip(try item("incense.sandal"))
+        loadout.equip(try item("tamper.lotus"))
+        let checked = loadout.validated(Practice(minutes: 70))
+        #expect(checked[.censer].id == "censer.bo")
+        #expect(checked[.incense].id == "incense.sandal")
+        #expect(checked[.tamper].id == "tamper.round")
+    }
+
+    @Test func 存档往返() throws {
+        var loadout = Loadout()
+        loadout.equip(try item("mold.fu"))
+        loadout.minutes = 105
+        let data = try JSONEncoder().encode(loadout)
+        #expect(try JSONDecoder().decode(Loadout.self, from: data) == loadout)
+    }
+}

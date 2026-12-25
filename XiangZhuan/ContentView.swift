@@ -1,0 +1,300 @@
+import FocusEngine
+import SwiftData
+import SwiftUI
+
+/// 主界面：3D 香炉在上，状态和按钮在下。
+struct ContentView: View {
+    @Environment(FocusModel.self) private var focus
+    @AppStorage("didShowPasscodeHint") private var didShowPasscodeHint = false
+    @State private var showPasscodeHint = false
+    @State private var showRecords = false
+    @State private var showCollection = false
+    /// 整个屏幕的高度，和上下两组控件的边界（屏幕坐标）。
+    @State private var screenHeight: CGFloat = 0
+    @State private var topBarEnd: CGFloat = 0
+    @State private var panelStart: CGFloat = 0
+
+    var body: some View {
+        // 每秒刷新一次；进度和剩余时间都由当前时间算出来。
+        // 起点必须固定：写成 `.now` 会在每次重绘时重建计时，造成刷新循环。
+        TimelineView(.periodic(from: .distantPast, by: 1)) { context in
+            let now = context.date
+            VStack(spacing: 20) {
+                Spacer()
+                VStack(spacing: 20) {
+                    if focus.phase == .idle { MoldPicker() } else { VStack(spacing: 6) {
+                        Text(statusText(at: now))
+                            .font(.title2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        if focus.phase == .ritual {
+                            Text(guidance)
+                                .font(.footnote)
+                                .foregroundStyle(focus.isSpoonEmpty ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                                .contentTransition(.opacity)
+                        }
+                    } }
+                    controls
+                        .frame(height: focus.phase == .idle ? 50 : 96)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
+            }
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
+            .background { textScrim }
+            .opacity(hidesInterface ? 0 : 1)
+            // 场景铺满整个屏幕，文字和按钮浮在上面。
+            .background {
+                IncenseSceneView(
+                    state: sceneState(at: now),
+                    scene: focus.scene,
+                    controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: max(screenHeight - panelStart, 0), trailing: 0),
+                    onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil
+                )
+                .background(Color("LaunchBackground"))
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { screenHeight = $0 }
+            }
+            .overlay(alignment: .topTrailing) { if !hidesInterface { soundToggle } }
+            .overlay(alignment: .topLeading) { if !hidesInterface { topButtons } }
+            .onChange(of: now) { _, newValue in focus.tick(at: newValue) }
+        }
+        .onChange(of: focus.phase) { _, phase in
+            // 第一次打香篆时，如果手机没设锁屏密码，提前说明锁屏会让香熄灭。
+            if phase == .ritual, !didShowPasscodeHint, !PasscodeCheck.isPasscodeSet {
+                showPasscodeHint = true
+                didShowPasscodeHint = true
+            }
+        }
+        .tint(Color(red: 0.80, green: 0.52, blue: 0.25))
+        .sheet(isPresented: $showRecords) { RecordsView() }
+        .sheet(isPresented: $showCollection) { CollectionView() }
+        .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
+            Button("知道了") {}
+        } message: {
+            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 分辨不出锁屏和切走，锁屏超过 10 秒香也会熄灭。")
+        }
+    }
+
+    private var hidesInterface: Bool {
+        #if DEBUG
+        ScenePreview.isClean
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder private var controls: some View {
+        switch focus.phase {
+        case .idle:
+            Button("开始打香篆") { focus.beginRitual() }
+                .buttonStyle(.borderedProminent)
+        case .ritual:
+            VStack(spacing: 12) {
+                RitualSteps(ritual: focus.ritual)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Self.title(for: focus.ritual.step))
+                    .accessibilityValue("第 \(focus.ritual.step.rawValue + 1) 步，共 \(Ritual.Step.handmade.count) 步")
+                    .accessibilityAction(named: "完成这一步") { focus.completeStepForVoiceOver() }
+                HStack(spacing: 4) {
+                    Button(role: .cancel) { focus.cancelRitual() } label: { Self.wideLabel("放弃") }
+                    // 熟练后可以一键打好，只留点香；正在自动打时不显示。
+                    if focus.canQuickRitual, focus.ritual.step.rawValue < Ritual.Step.lightIncense.rawValue, !focus.isQuickRitualPlaying {
+                        Button { focus.quickRitual() } label: { Self.wideLabel("快速打篆") }
+                            .tint(.orange)
+                    }
+                }
+            }
+        case .burning, .away:
+            Text("香在烧，别玩手机")
+                .foregroundStyle(.secondary)
+        case .completed:
+            VStack(spacing: 12) {
+                unlockNote
+                Button("再打一炉") { focus.reset() }
+                    .buttonStyle(.borderedProminent)
+            }
+        case .extinguished:
+            Button("再打一炉") { focus.reset() }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    /// 只有文字的按钮，手指不好点中，把能点的范围撑到 44 点高。
+    private static func wideLabel(_ title: LocalizedStringKey) -> some View {
+        Text(title).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+    }
+
+    /// 下方文字后面的渐暗，让字在桌面上也看得清。不挡场景的手势。
+    private var textScrim: some View {
+        GeometryReader { space in
+            // 选模具时字多，要暗得早一些；矮屏上更要早。
+            let start = focus.phase == .idle ? (space.size.height < 720 ? 0.46 : 0.56) : 0.62
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: start),
+                    .init(color: .black.opacity(0.72), location: start + (focus.phase == .idle ? 0.20 : 0.24)),
+                    .init(color: .black.opacity(0.85), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private var soundToggle: some View {
+        @Bindable var focus = focus
+        return Toggle(isOn: $focus.isSoundOn) {
+            Image(systemName: focus.isSoundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+        }
+        .toggleStyle(.button)
+        .tint(.secondary)
+        .accessibilityLabel("声音")
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarEnd = $0 }
+    }
+
+    /// 专注记录和收藏柜入口。燃烧和打香篆时隐藏，不给分心的理由。
+    @ViewBuilder private var topButtons: some View {
+        switch focus.phase {
+        case .idle, .completed, .extinguished:
+            HStack(spacing: 10) {
+                Button { showRecords = true } label: {
+                    Image(systemName: "calendar")
+                }
+                .accessibilityLabel("专注记录")
+                Button {
+                    focus.dismissUnlocks()
+                    showCollection = true
+                } label: {
+                    Image(systemName: "archivebox")
+                }
+                .accessibilityLabel("收藏柜")
+            }
+            .buttonStyle(.bordered)
+            .tint(.secondary)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+        case .ritual, .burning, .away:
+            EmptyView()
+        }
+    }
+
+    /// 烧完后：有新解锁就报喜，没有就说最近的一件还差什么。
+    @ViewBuilder private var unlockNote: some View {
+        if !focus.newUnlocks.isEmpty {
+            Button {
+                focus.dismissUnlocks()
+                showCollection = true
+            } label: {
+                Label("解锁了\(focus.newUnlocks.joined(separator: "、"))", systemImage: "sparkles")
+            }
+            .font(.callout)
+            .tint(.orange)
+        } else if let next = Unlocks.next(focus.practice), let hint = Unlocks.hint(for: next, focus.practice) {
+            Text("\(hint)，得到「\(next.name)」")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var isBurning: Bool {
+        switch focus.phase {
+        case .burning, .away: true
+        default: false
+        }
+    }
+
+    private static func title(for step: Ritual.Step) -> String {
+        switch step {
+        case .loosenAsh: "松灰"
+        case .pressAsh: "压灰"
+        case .sweepRim: "扫沿"
+        case .placeMold: "置篆"
+        case .pourPowder: "填粉"
+        case .levelPowder: "刮平"
+        case .tapMold: "轻敲"
+        case .liftMold: "起篆"
+        case .lightIncense: "点香"
+        case .ready: "香已点燃"
+        }
+    }
+
+    /// 每一步怎么做。
+    private var guidance: String {
+        switch focus.ritual.step {
+        case .loosenAsh: focus.oldSeal == nil ? "用香箸来回拨，让板结的灰透气" : "用香箸把上一炉的余灰拨散，让灰透气"
+        case .pressAsh: "拨动转盘，让炉子自己转，灰押从炉心往外压平"
+        case .sweepRim: "再拨一圈转盘，羽尘搭着炉沿扫净浮灰"
+        case .placeMold: "向下拖，把香篆模轻轻放在灰上"
+        case .pourPowder: focus.isSpoonEmpty ? "香匙空了，抬手再舀一勺" : "按住往下撒，走得慢就撒得厚"
+        case .levelPowder: "用香铲把粉推进槽里，多的推出边外"
+        case .tapMold: "轻点模具三下，让香粉松开"
+        case .liftMold: "向上拖，慢一点，稳稳提起来"
+        case .lightIncense: "把线香移到香篆起头的亮点上，停一会儿"
+        case .ready: " "
+        }
+    }
+
+    /// 把专注状态和打香篆进度翻译成 3D 场景该显示的样子。
+    private func sceneState(at now: Date) -> SceneState {
+        #if DEBUG
+        if let preview = ScenePreview.state { return preview }
+        #endif
+        let look = SceneLook(focus.loadout)
+        var state = SceneState(burnProgress: focus.progress(at: now), isBurning: isBurning, look: look)
+        state.haste = Float(focus.liftHaste)
+        switch focus.phase {
+        case .idle:
+            state.isAshSmooth = false
+            state.showsIncense = focus.oldSeal != nil
+            state.burnProgress = focus.oldSeal ?? 0
+        case .ritual:
+            state = .ritual(focus.ritual.step, progress: focus.ritual.stepProgress, oldSeal: focus.oldSeal, look: look)
+            state.haste = Float(focus.liftHaste)
+        case .burning, .away, .completed, .extinguished:
+            state.shot = .burn
+        }
+        return state
+    }
+
+    private func statusText(at now: Date) -> String {
+        switch focus.phase {
+        case .idle: return ""
+        case .ritual: return Self.title(for: focus.ritual.step)
+        case .burning, .away:
+            let left = Int((focus.remaining(at: now) ?? 0).rounded(.up))
+            return String(format: "%02d:%02d", left / 60, left % 60)
+        case .completed: return "一炉香烧完了"
+        case .extinguished: return "香灭了"
+        }
+    }
+}
+
+/// 各步骤的小圆点，加当前步骤的进度条。
+private struct RitualSteps: View {
+    var ritual: Ritual
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                ForEach(Ritual.Step.handmade, id: \.self) { step in
+                    Circle()
+                        .fill(step.rawValue <= ritual.step.rawValue ? Color.orange : Color.secondary.opacity(0.3))
+                        .frame(width: 7, height: 7)
+                }
+            }
+            ProgressView(value: ritual.stepProgress)
+                .tint(.orange)
+                .frame(width: 160)
+        }
+    }
+}
+
+#Preview {
+    let container = try! ModelContainer(for: FocusRecord.self, configurations: .init(isStoredInMemoryOnly: true))
+    ContentView()
+        .environment(FocusModel(records: container.mainContext))
+        .modelContainer(container)
+}
