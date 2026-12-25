@@ -64,9 +64,17 @@ struct FocusStatsTests {
     }
 
     @Test func 按天分组_新的在前() {
-        let groups = FocusStats.groupedByDay([done(day: 10, hour: 9), done(day: 12, hour: 8), done(day: 12, hour: 15)], calendar: calendar)
-        #expect(groups.map(\.results.count) == [2, 1])
+        let groups = FocusStats.groupedByDay([done(day: 10, hour: 9), done(day: 12, hour: 8), done(day: 12, hour: 15)], calendar: calendar) { $0 }
+        #expect(groups.map(\.records.count) == [2, 1])
         #expect(groups[0].day == date(day: 12, hour: 0))
-        #expect(groups[0].results[0].endedAt == date(day: 12, hour: 15))
+        #expect(groups[0].records[0].endedAt == date(day: 12, hour: 15))
+    }
+
+    @Test func 分钟数_满一分钟才算() {
+        #expect(FocusStats.wholeMinutes(25 * 60) == 25)
+        #expect(FocusStats.wholeMinutes(12 * 60 + 59) == 12)
+        #expect(FocusStats.wholeMinutes(40) == 0)
+        // 时间点相减的误差不能让整 25 分钟变成 24。
+        #expect(FocusStats.wholeMinutes(25 * 60 - 0.0001) == 25)
     }
 }

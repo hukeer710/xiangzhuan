@@ -474,7 +474,7 @@ final class FocusModel {
 
         case let .completed(result):
             let before = practice, couldQuick = canQuickRitual
-            if records.save(result, mold: loadout[.mold].id, isHandmade: isHandmade) {
+            if records.save(result, loadout: loadout, isHandmade: isHandmade) {
                 finished = records.practice()
                 newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map { $0.category == .mold ? "\($0.name)篆" : $0.name }
                 if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
@@ -482,7 +482,7 @@ final class FocusModel {
             resetEffects()
 
         case let .extinguished(result):
-            records.save(result, mold: loadout[.mold].id, isHandmade: isHandmade)
+            records.save(result, loadout: loadout, isHandmade: isHandmade)
             if case .away = oldPhase { notifications.notifyExtinguished() }
             resetEffects()
 

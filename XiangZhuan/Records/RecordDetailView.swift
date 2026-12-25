@@ -1,0 +1,84 @@
+import FocusEngine
+import SwiftUI
+
+/// 一炉香的详情：图案、烧了多久，和当时用的香、炉、工具。
+/// 早先的记录没有存全，没存的就不列，不拿默认款充数。
+struct RecordDetailView: View {
+    var record: FocusRecord
+
+    var body: some View {
+        let result = record.result
+        let used = CollectionCategory.allCases.filter { $0 != .mold }.compactMap(record.item)
+        List {
+            Section {
+                header(result)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+            Section("时间") {
+                LabeledContent("开始", value: Self.moment(result.startedAt))
+                LabeledContent(result.outcome == .completed ? "烧完" : "熄灭", value: Self.moment(result.endedAt))
+                LabeledContent("烧了", value: RecordText.minutes(result.burnedDuration))
+                if result.outcome == .extinguished {
+                    LabeledContent("原定", value: RecordText.minutes(result.plannedDuration))
+                    LabeledContent("还差", value: RecordText.minutes(Self.missing(result)))
+                }
+                // 存篆模和存打法是同时开始的：没有篆模，也就不知道是怎么打的。
+                if record.item(.mold) != nil {
+                    LabeledContent("打法", value: record.isHandmade ? "亲手打" : "快速打篆")
+                }
+            }
+            Section {
+                ForEach(used) { item in
+                    HStack(spacing: 14) {
+                        ItemIcon(item: item)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.category.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(item.name)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                if !used.isEmpty { Text("用的东西") }
+            } footer: {
+                if used.isEmpty { Text("这一炉记得早，当时还没有存香粉、香炉和工具。") }
+            }
+        }
+        .contentMargins(.top, 4, for: .scrollContent)
+        .navigationTitle(RecordText.title(record))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func header(_ result: FocusResult) -> some View {
+        let completed = result.outcome == .completed
+        return VStack(spacing: 12) {
+            if let mold = record.item(.mold) {
+                SealFace(pattern: Appearance.mold(mold), size: 168)
+                    .saturation(completed ? 1 : 0.4)
+                    .opacity(completed ? 1 : 0.6)
+            }
+            VStack(spacing: 4) {
+                Text(RecordText.burned(result))
+                    .font(.title2.bold().monospacedDigit())
+                    .accessibilityLabel(RecordText.spokenBurned(result))
+                OutcomeLabel(outcome: result.outcome)
+                    .font(.subheadline)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// 按显示出来的分钟数相减，"烧了"和"还差"加起来正好是"原定"。
+    private static func missing(_ result: FocusResult) -> TimeInterval {
+        let burned = FocusStats.wholeMinutes(result.burnedDuration)
+        guard burned > 0 else { return result.plannedDuration - result.burnedDuration }
+        return result.plannedDuration - TimeInterval(burned * 60)
+    }
+
+    private static func moment(_ date: Date) -> String {
+        date.formatted(.dateTime.month().day().hour().minute())
+    }
+}
