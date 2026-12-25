@@ -52,8 +52,11 @@ struct MoldPicker: View {
     }
 
     private var strip: some View {
-        let molds = Catalog.items(in: .mold).filter(focus.isUnlocked)
-            .sorted { ($0.minutes!.lowerBound, $0.id) < ($1.minutes!.lowerBound, $1.id) }
+        // 从短到长；一样长的先黄铜，再白铜、乌铜。
+        let molds = Catalog.items(in: .mold).filter(focus.isUnlocked).sorted {
+            ($0.minutes!.lowerBound, Appearance.mold($0).metal.rawValue, $0.id)
+                < ($1.minutes!.lowerBound, Appearance.mold($1).metal.rawValue, $1.id)
+        }
         let current = focus.loadout[.mold]
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {

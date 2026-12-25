@@ -30,59 +30,82 @@ enum PowderStyle: String, CaseIterable, Sendable {
 
 /// 转盘。
 enum TurntableStyle: String, CaseIterable, Sendable {
-    case ebony, brass
-    /// 盘子有多沉。用力一拨再松手，乌木盘滑半圈，铜盘滑一圈。
-    var glide: Float { self == .ebony ? 0.7 : 1.2 }
+    case ebony, brass, luodian, marble, enamel
+    /// 盘子有多沉。用力一拨再松手，乌木盘滑半圈，铜盘滑一圈，珐琅盘将近两圈。
+    var glide: Float {
+        switch self {
+        case .ebony: 0.7
+        case .brass: 1.2
+        case .luodian: 1.4
+        case .marble: 1.7
+        case .enamel: 2.0
+        }
+    }
 }
 
 /// 香箸。
 enum ChopsticksStyle: String, CaseIterable, Sendable {
-    case plain, bamboo, chain
+    case plain, bamboo, ebony, twist, chain, jade
     /// 两根箸张得多开。
     var spread: Float {
         switch self {
         case .plain: 1
         case .bamboo: 1.45
+        case .ebony: 1.6
+        case .twist: 1.75
         case .chain: 1.95
+        case .jade: 2.2
         }
     }
 }
 
 /// 灰押。
 enum TamperStyle: String, CaseIterable, Sendable {
-    case round, fan, lotus
+    case round, fan, begonia, lotus, celadon, ginkgo
 
     var blade: AshBed.Blade {
         switch self {
         case .round: .disc(radius: 0.020)
         case .fan: .fan(inner: 0, outer: 0.086, halfAngle: 0.27)
+        case .begonia: .disc(radius: 0.025)
         case .lotus: .disc(radius: 0.030)
+        case .celadon: .disc(radius: 0.0325)
+        case .ginkgo: .fan(inner: 0, outer: 0.086, halfAngle: 0.36)
         }
     }
+
+    /// 扇面一类：从炉心往外铺开，平时柄架在搁子上。
+    var isFan: Bool { if case .fan = blade { true } else { false } }
 }
 
 /// 羽尘。
 enum FeatherStyle: String, CaseIterable, Sendable {
-    case goose, brush, peacock
+    case goose, crane, brush, pheasant, peacock, whisk
     /// 一次往两边各带到多少弧度。
     var reach: Float {
         switch self {
         case .goose: 0.10
+        case .crane: 0.15
         case .brush: 0.20
+        case .pheasant: 0.30
         case .peacock: 0.42
+        case .whisk: 0.60
         }
     }
 }
 
 /// 香匙。
 enum SpoonStyle: String, CaseIterable, Sendable {
-    case round, willow, lotus
+    case round, willow, bamboo, lotus, shell, gourd
     /// 一勺粉能撒多久（秒）。慢慢走一趟，莲花篆要 9 秒，双喜篆 22 秒，最大的 31 秒；手会走偏，要留富余。
     var capacity: Float {
         switch self {
         case .round: 24
         case .willow: 26
+        case .bamboo: 32
         case .lotus: 48
+        case .shell: 54
+        case .gourd: 64
         }
     }
     /// 粉落下来散得多开（米）。
@@ -90,20 +113,26 @@ enum SpoonStyle: String, CaseIterable, Sendable {
         switch self {
         case .round: 0.0070
         case .willow: 0.0056
+        case .bamboo: 0.0060
         case .lotus: 0.0080
+        case .shell: 0.0076
+        case .gourd: 0.0066
         }
     }
 }
 
 /// 香铲。
 enum ShovelStyle: String, CaseIterable, Sendable {
-    case axe, flat, ruyi
+    case axe, flat, leaf, ruyi, moon, bat
     /// 铲口宽度的一半（米）。
     var halfWidth: Float {
         switch self {
         case .axe: 0.0120
         case .flat: 0.0165
+        case .leaf: 0.0185
         case .ruyi: 0.0205
+        case .moon: 0.0220
+        case .bat: 0.0245
         }
     }
 }
@@ -150,12 +179,22 @@ enum Appearance {
     static func mold(_ item: CollectionItem) -> SealPattern { style(item) ?? .lian }
 }
 
+/// 篆模用什么铜打的。一看颜色就知道是哪一档。
+enum MoldMetal: Int, Sendable {
+    /// 黄铜：一开始就有的基础款。
+    case brass
+    /// 白铜：基础款烧熟了得来的。
+    case silver
+    /// 乌铜镶银：再往上一档。近黑的铜面，什么颜色的香粉落上去都看得清。
+    case black
+}
+
 extension SealPattern {
-    /// 要练出来的进阶款，用白铜，和一开始就有的黄铜款分得开。
-    var isAdvanced: Bool {
+    var metal: MoldMetal {
         switch self {
-        case .hulu, .tong, .shidi, .xi, .lu, .baike: true
-        default: false
+        case .yun, .ruyi, .lian, .mei, .shou, .fu: .brass
+        case .hulu, .tong, .shidi, .xi, .lu, .baike: .silver
+        case .tao, .xing, .shan, .die, .ju, .bianfu, .haishui, .xue, .huiwen, .pan, .baoxiang, .wugeng: .black
         }
     }
 }

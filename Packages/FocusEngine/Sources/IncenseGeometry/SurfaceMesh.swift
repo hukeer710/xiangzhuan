@@ -41,6 +41,29 @@ public struct SurfaceMesh: Sendable {
     }
 }
 
+extension SurfaceMesh {
+    /// 挪动过顶点以后，按现在的形状重新算法线和切线。位置相同的顶点（接缝）算在一起，不会露出一道缝。
+    public mutating func relight() {
+        func key(_ p: SIMD3<Float>) -> SIMD3<Int32> { SIMD3<Int32>((p * 1e6).rounded(.toNearestOrAwayFromZero)) }
+        var sums: [SIMD3<Int32>: SIMD3<Float>] = [:]
+        for t in stride(from: 0, to: indices.count, by: 3) {
+            let (a, b, c) = (positions[Int(indices[t])], positions[Int(indices[t + 1])], positions[Int(indices[t + 2])])
+            let face = simd_cross(b - a, c - a)
+            for p in [a, b, c] { sums[key(p), default: .zero] += face }
+        }
+        for i in positions.indices {
+            guard let sum = sums[key(positions[i])], simd_length(sum) > 1e-14 else { continue }
+            let n = simd_normalize(sum)
+            normals[i] = n
+            let t = tangents[i] - n * simd_dot(tangents[i], n)
+            guard simd_length(t) > 1e-6 else { continue }
+            tangents[i] = simd_normalize(t)
+            let b = simd_cross(n, tangents[i])
+            bitangents[i] = simd_dot(b, bitangents[i]) < 0 ? -b : b
+        }
+    }
+}
+
 // MARK: - 旋转体
 
 extension SurfaceMesh {

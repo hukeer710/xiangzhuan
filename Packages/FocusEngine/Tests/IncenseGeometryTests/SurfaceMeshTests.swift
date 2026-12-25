@@ -99,4 +99,22 @@ extension RidgeMeshTests {
             #expect(m.indexOffset(at: f, rounding: .down) <= m.indexOffset(at: f, rounding: .up))
         }
     }
+
+    @Test func 捏变形之后法线重新算对() throws {
+        // 圆柱压成斜的，再重算：法线该垂直于新的面，接缝两边也要一样。
+        var mesh = SurfaceMesh.lathe(profile: [[0.02, 0], [0.02, 0.05]], segments: 48)
+        for i in mesh.positions.indices { mesh.positions[i].x += mesh.positions[i].y }
+        mesh.relight()
+        for t in stride(from: 0, to: mesh.indices.count, by: 3) {
+            let corner = (0..<3).map { Int(mesh.indices[t + $0]) }
+            let p = corner.map { mesh.positions[$0] }
+            let face = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
+            for k in corner {
+                #expect(abs(simd_length(mesh.normals[k]) - 1) < 1e-3)
+                #expect(simd_dot(mesh.normals[k], face) > 0.98)
+                #expect(abs(simd_dot(mesh.normals[k], mesh.tangents[k])) < 1e-3)
+            }
+        }
+        #expect(simd_distance(mesh.normals[0], mesh.normals[48]) < 1e-4)
+    }
 }

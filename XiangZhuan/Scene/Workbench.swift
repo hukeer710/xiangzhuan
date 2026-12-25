@@ -15,7 +15,7 @@ final class Workbench {
     private var tools: [Kind: Entity] = [:]
     /// 灰押贴着桌子的一圈暗影，拿起来就没了。
     private let tamperShade = Entity()
-    /// 托扇面灰押柄尾的搁子；圆片灰押自己就能斜立着，用不上。
+    /// 托扇面一类灰押柄尾的搁子；圆片灰押自己就能斜立着，用不上。
     private let stand = Entity()
     private var kit = ToolSet()
     private var vase = Entity(), box = Entity(), lid = Entity()
@@ -102,7 +102,7 @@ final class Workbench {
             fresh[.spoon] = made.tool
             heap = made.heap
         }
-        stand.isEnabled = new.tamper == .fan
+        stand.isEnabled = new.tamper.isFan
         for (kind, tool) in fresh {
             let old = tools[kind]
             tool.transform = resting(kind)
@@ -267,7 +267,7 @@ final class Workbench {
         }
         let scale = 0.215 / max(box.extents.x, box.extents.y)
         // 干活的那一头放在画面中间，柄尾伸出去一点没关系。香箸看的是箸头。
-        let atFarEnd = kind == .chopsticks || kit.tamper == .fan && kind == .tamper
+        let atFarEnd = kind == .chopsticks || kit.tamper.isFan && kind == .tamper
         var focus = box.center
         let shift = max(box.extents.x, box.extents.y) * (atFarEnd ? 0.20 : -0.20)
         if box.extents.x > box.extents.y { focus.x += shift } else { focus.y += shift }

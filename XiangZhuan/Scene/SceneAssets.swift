@@ -17,13 +17,15 @@ final class SceneAssets {
         "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_glow",
         "bronze_color", "fenqing_color", "ru_color", "gilt_color", "loose_color", "peacock_color",
         "brass_color", "bamboo_color", "feather_color", "glow",
+        "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
         "bronze_normal", "gilt_normal", "brass_normal", "bamboo_normal", "loose_normal", "feather_normal",
+        "crane_normal", "pheasant_normal", "enamel_normal",
     ]
-    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough"]
-    private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha"]
+    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "enamel_rough", "enamel_metal"]
+    private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
 
     init() async {
         var descriptor = UnlitMaterial.Program.Descriptor()
@@ -58,7 +60,7 @@ final class SceneAssets {
 
     // MARK: - 材质
 
-    /// 通用的带贴图材质。名字按 `xxx_color`、`xxx_normal`、`xxx_rough` 找，没有的就跳过。
+    /// 通用的带贴图材质。名字按 `xxx_color`、`xxx_normal`、`xxx_rough`、`xxx_metal` 找，没有的就跳过。
     func surface(
         _ name: String, tint: UIColor = .white, usesColorMap: Bool = true, metallic: Float = 0,
         roughness: Float = 1, tile: SIMD2<Float> = [1, 1], specular: Float = 0.5
@@ -67,7 +69,7 @@ final class SceneAssets {
         m.baseColor = .init(tint: tint, texture: usesColorMap ? texture("\(name)_color") : nil)
         if let normal = texture("\(name)_normal") { m.normal = .init(texture: normal) }
         m.roughness = .init(scale: roughness, texture: texture("\(name)_rough"))
-        m.metallic = .init(floatLiteral: metallic)
+        m.metallic = .init(scale: metallic, texture: texture("\(name)_metal"))
         m.specular = .init(floatLiteral: specular)
         m.textureCoordinateTransform = .init(scale: tile)
         return m

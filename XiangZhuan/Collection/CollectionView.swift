@@ -36,19 +36,19 @@ struct CollectionView: View {
         }
     }
 
-    /// 篆模先排基础的、再排进阶的，各自从小到大；别的照目录的顺序。
+    /// 篆模按黄铜、白铜、乌铜分三档，每档从小到大；别的照目录的顺序。
     private static func items(_ category: CollectionCategory) -> [CollectionItem] {
         let all = Catalog.items(in: category)
         guard category == .mold else { return all }
         return all.sorted {
-            (Appearance.mold($0).isAdvanced ? 1 : 0, $0.minutes?.lowerBound ?? 0) < (Appearance.mold($1).isAdvanced ? 1 : 0, $1.minutes?.lowerBound ?? 0)
+            (Appearance.mold($0).metal.rawValue, $0.minutes?.lowerBound ?? 0) < (Appearance.mold($1).metal.rawValue, $1.minutes?.lowerBound ?? 0)
         }
     }
 
     /// 每类东西是怎么攒出来的，在各类的第一处说一次。
     private static func note(_ category: CollectionCategory) -> String? {
         switch category {
-        case .mold: "进阶的图案，要先把同样大小的基础模烧熟。"
+        case .mold: "进阶的图案，要先把同样大小的篆模烧熟：黄铜是基础，白铜、乌铜一档比一档难得。"
         case .censer: "香炉和香粉，用专注的时间来换。"
         case .shovel: "六样工具，要亲手打香篆才能得到，快速打篆不算。"
         default: nil

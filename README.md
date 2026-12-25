@@ -43,9 +43,9 @@ Locking only works this way if your iPhone has a passcode. Without one, iOS give
 
 ## The collection
 
-The mold sets the time: larger seals burn longer, from 10 minutes to 3 hours. There are 39 pieces in all, and new ones are earned by practice:
+The mold sets the time: larger seals burn longer, from 10 minutes to 3 hours. There are 69 pieces in all, and new ones are earned by practice:
 
-- **Molds** by finishing seals with a simpler mold of the same size
+- **Molds** by finishing seals with a simpler mold of the same size: brass first, then silver, then black copper
 - **Tools** by finishing seals you made by hand
 - **Censers and incense** by total time focused
 
