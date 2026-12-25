@@ -465,33 +465,72 @@ def bamboo():
     save_normal("bamboo_normal", fibre * 0.4 - dots * 0.5, 0.8)
 
 
-def feather():
-    """羽尘：一片白羽。图的上端是羽尖，中间是羽轴，两边羽枝斜着向上长，边上有几处裂口。"""
-    h, w = 1024, 256
+def vane(name, size, outline, gaps, rows, paint, slant=0.115, skew=(0.72, 0.90)):
+    """一片羽毛：图的上端是羽尖，中间是羽轴，两边羽枝斜着向上长，边上有几处裂口。
+
+    outline(t)：离羽尖 t 处有多宽；paint(k, x, t, tone)：上色，同一根羽枝上 k 相同。
+    """
+    h, w = size
     u, v = grid(h, w)
     x = u * 2 - 1                      # -1...1，0 是羽轴
     t = v                              # 0 = 羽尖，1 = 羽根
     side = np.abs(x)
-    # 轮廓：尖端圆收，中段最宽，根部收窄成一点绒。两边不完全对称。
-    width = np.where(x < 0, 0.72, 0.90) * smooth(0.0, 0.16, t) ** 0.55 * (1 - 0.72 * smooth(0.55, 1.0, t))
-    # 沿羽枝的坐标：同一根羽枝上 k 相同。
-    k = t + side * 0.115
-    rows = 120
+    # 两边不完全对称。
+    width = np.where(x < 0, *skew) * outline(t)
+    k = t + side * slant
     strand = 0.5 + 0.5 * np.cos(k * rows * 2 * np.pi)
     ragged = np.interp(k * 200, np.arange(260), rng.random(260))
     gap = np.zeros_like(t)
-    for c, s0, depth in ((0.30, 1, 0.55), (0.47, -1, 0.40), (0.62, 1, 0.35), (0.74, -1, 0.25), (0.17, -1, 0.7)):
+    for c, s0, depth in gaps:
         gap = np.maximum(gap, (np.sign(x) == s0) * smooth(0.012 * side, 0.0, np.abs(k - c)) * (side > depth * width))
     edge = width * (0.93 + 0.09 * ragged)
     alpha = smooth(0.0, 0.03, edge - side) * (1 - gap) * (t < 0.985)
     alpha *= 1 - 0.75 * smooth(0.80, 0.98, t) * (strand < 0.45) * (side > 0.08)
     tone = 0.80 + 0.13 * strand + 0.05 * noise(h, w, 4, 40, 0.8, (1, 3))
-    col = lin(0.95, 0.925, 0.885) * tone[..., None]
-    col = mix(col, lin(0.60, 0.50, 0.40), 0.5 * smooth(0.10, 0.0, t) + 0.25 * smooth(0.8, 1.0, t))
-    save_color("feather_color", col, 92)
-    save_normal("feather_normal", strand * 0.6 - side * 3, 1.2)
+    save_color(f"{name}_color", paint(k, x, t, tone), 92)
+    save_normal(f"{name}_normal", strand * 0.6 - side * 3, 1.2)
     a = (np.clip(alpha, 0, 1) * 255).astype(np.uint8)
-    Image.fromarray(np.repeat(a[..., None], 4, 2)).save(OUT / "feather_alpha.png", optimize=True)
+    Image.fromarray(np.repeat(a[..., None], 4, 2)).save(OUT / f"{name}_alpha.png", optimize=True)
+
+
+def feather():
+    """羽尘：一片白羽。尖端圆收，中段最宽，根部收窄成一点绒。"""
+    def paint(k, x, t, tone):
+        col = lin(0.95, 0.925, 0.885) * tone[..., None]
+        return mix(col, lin(0.60, 0.50, 0.40), 0.5 * smooth(0.10, 0.0, t) + 0.25 * smooth(0.8, 1.0, t))
+    vane("feather", (1024, 256), lambda t: smooth(0.0, 0.16, t) ** 0.55 * (1 - 0.72 * smooth(0.55, 1.0, t)),
+         ((0.30, 1, 0.55), (0.47, -1, 0.40), (0.62, 1, 0.35), (0.74, -1, 0.25), (0.17, -1, 0.7)), 120, paint)
+
+
+def crane():
+    """鹤羽：雪白的长羽，只有羽尖一段墨黑，黑白顺着羽枝交错着过渡。"""
+    def paint(k, x, t, tone):
+        # 每根羽枝黑到哪里各不相同，交界处才是毛的。
+        own = rng.random(400)[np.clip((k * 130).round().astype(int), 0, 199) * 2 + (x > 0)]
+        ink = 1 - smooth(-0.010, 0.010, k - 0.265 - own ** 2 * 0.045)
+        col = lin(0.97, 0.955, 0.93) * tone[..., None]
+        col = mix(col, lin(0.70, 0.66, 0.60), 0.35 * smooth(0.75, 1.0, t))
+        return mix(col, lin(0.115, 0.115, 0.135) * (0.55 + 0.75 * tone)[..., None], ink)
+    vane("crane", (1024, 256), lambda t: smooth(0.0, 0.26, t) ** 0.70 * (1 - 0.60 * smooth(0.60, 1.0, t)),
+         ((0.41, 1, 0.45), (0.66, -1, 0.40), (0.80, 1, 0.30)), 130, paint, skew=(0.62, 0.92))
+
+
+def pheasant():
+    """雉翎：赭黄的长尾羽，一道道黑白横斑，越往边上越红。"""
+    def paint(k, x, t, tone):
+        side = np.abs(x)
+        wobble = 0.012 * noise(*t.shape, 2, 12, 1.0)
+        # 横斑两边错开半格，靠羽尖的密一点。
+        p = (np.maximum(k + wobble, 0) ** 0.92 * 15 + (x > 0) * 0.42) % 1
+        black = smooth(0.30, 0.36, p) * (1 - smooth(0.60, 0.70, p))
+        cream = smooth(0.66, 0.72, p) * (1 - smooth(0.84, 0.92, p))
+        col = mix(np.broadcast_to(lin(0.71, 0.50, 0.27), (*t.shape, 3)), lin(0.60, 0.27, 0.13), smooth(0.25, 0.85, side))
+        reach = 1 - smooth(0.62, 0.95, side)
+        col = mix(col, lin(0.13, 0.085, 0.06), black * (0.35 + 0.65 * reach))
+        col = mix(col, lin(0.90, 0.80, 0.60), cream * 0.85 * reach)
+        return col * (tone * 1.12)[..., None]
+    vane("pheasant", (1536, 192), lambda t: smooth(0.0, 0.42, t) ** 0.62 * (1 - 0.35 * smooth(0.75, 1.0, t)),
+         ((0.52, -1, 0.6), (0.79, 1, 0.5)), 210, paint, slant=0.075, skew=(0.84, 0.90))
 
 
 def peacock():
@@ -548,6 +587,160 @@ def peacock():
     Image.fromarray(np.repeat(a[..., None], 4, 2)).save(OUT / "peacock_alpha.png", optimize=True)
 
 
+# ---------- 玉、贝、石、漆、珐琅 ----------
+
+def nacre(h, w, seed_scale=1.0):
+    """贝壳里层的虹彩：粉、绿、蓝慢慢地互相过渡，底子是奶白。"""
+    a = noise(h, w, 1, 9 * seed_scale, 1.0)
+    b = noise(h, w, 1, 9 * seed_scale, 1.0)
+    fine = noise(h, w, 20, 120, 0.5, (1, 4))
+    phase = a * 3.2 + b * 1.4
+    pink, green, blue, milk = lin(0.90, 0.66, 0.74), lin(0.56, 0.84, 0.74), lin(0.50, 0.70, 0.90), lin(0.93, 0.91, 0.87)
+    wave = lambda p: (0.5 + 0.5 * np.cos(phase + p)) ** 2
+    col = np.broadcast_to(milk, (h, w, 3)) * 1.0
+    for c, p in ((pink, 0.0), (green, 2.1), (blue, 4.2)):
+        col = mix(col, c, wave(p) * 0.85)
+    return col * (1 + 0.10 * fine)[..., None]
+
+
+def pearl():
+    save_color("pearl_color", mix(nacre(512, 512), lin(0.95, 0.92, 0.88), np.full((512, 512), 0.45)), 92)
+
+
+def jade():
+    """青白玉：底子匀，里面有云絮和几丝深色的筋。"""
+    n = 512
+    cloud = noise(n, n, 1, 10, 1.3, (1, 2))
+    wisp = np.exp(-(noise(n, n, 2, 14, 1.0, (1, 3)) / 0.10) ** 2)
+    col = mix(np.broadcast_to(lin(0.66, 0.76, 0.64), (n, n, 3)), lin(0.88, 0.90, 0.82), np.clip(0.45 + 0.5 * cloud, 0, 1))
+    col = mix(col, lin(0.93, 0.95, 0.90), wisp * 0.28)
+    col = mix(col, lin(0.38, 0.54, 0.38), smooth(0.3, 1.3, -cloud) * 0.60)
+    save_color("jade_color", col, 93)
+
+
+def gourd():
+    """老葫芦：摩挲得发红的蜜蜡色，带深浅斑。"""
+    n = 512
+    broad, mid = noise(n, n, 1, 6, 1.1), noise(n, n, 8, 50, 0.9)
+    specks = smooth(1.0, 1.5, noise(n, n, 40, 160, 0.2))
+    col = mix(np.broadcast_to(lin(0.70, 0.43, 0.19), (n, n, 3)), lin(0.50, 0.24, 0.10), np.clip(0.4 + 0.5 * broad + 0.2 * mid, 0, 1))
+    col = mix(col, lin(0.30, 0.14, 0.07), specks * 0.5)
+    save_color("gourd_color", col, 92)
+
+
+def polar(n):
+    """圆盘面贴图用的极坐标：离盘心多远（盘边 = 1）、转到几分之几圈。"""
+    u, v = grid(n, n)
+    x, y = u * 2 - 1, v * 2 - 1
+    return np.hypot(x, y), np.arctan2(y, x) / (2 * np.pi) % 1
+
+
+def wreath(n, lo, hi, repeat):
+    """把缠枝纹卷成一圈，铺在 lo...hi 之间。返回（纹样高度, 离最近那朵花心多远：花瓣外缘 = 1）。"""
+    m = 1024
+    strip = blur(vines(m), 1.0)
+    r, a = polar(n)
+    x = a * repeat % 1
+    y = np.clip((r - lo) / (hi - lo), 0, 1)
+    height = sample(strip, x * m, (1 - y) * (m - 1)) * (r > lo) * (r < hi)
+    X, Y = x * VINE_W, y * VINE_H
+    far = np.full((n, n), 9.0, np.float32)
+    for cx, cy in ((VINE_W / 4, VINE_H / 2 - 8.5), (VINE_W * 3 / 4, VINE_H / 2 + 8.5)):
+        dx = (X - cx + VINE_W / 2) % VINE_W - VINE_W / 2
+        far = np.minimum(far, np.hypot(dx, Y - cy) / 16)
+    return height, far
+
+
+def ringed(r, at, half):
+    return 1 - smooth(half * 0.7, half * 1.3, np.abs(r - at))
+
+
+def marble():
+    """云石盘面：雪白的石头，灰脉像远山，间或一丝赭黄。"""
+    n = 1024
+    warp, wander = noise(n, n, 1, 5, 1.6), noise(n, n, 3, 60, 1.2)
+    cloud = noise(n, n, 1, 8, 1.3)
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float32) / n
+    def veins(dx, dy, bend, rough, sharp):
+        """一组大致同向的脉：不打圈，时断时续。"""
+        t = xs * dx + ys * dy + warp * bend + wander * rough
+        return np.exp(-np.abs(np.sin(np.pi * t)) / sharp)
+    broad = veins(2, 3, 0.55, 0.10, 0.20) * smooth(-0.5, 0.7, cloud)
+    thin = np.maximum(veins(2, 3, 0.55, 0.13, 0.022), veins(-4, 3, 0.70, 0.16, 0.016) * 0.7 * smooth(0.0, 0.8, warp))
+    col = np.broadcast_to(lin(0.90, 0.89, 0.865), (n, n, 3)) * 1.0
+    col = mix(col, lin(0.60, 0.62, 0.63), np.clip(broad * 0.55 + 0.18 * cloud, 0, 0.8))
+    col = mix(col, lin(0.33, 0.35, 0.37), thin * 0.75 * smooth(-1.0, 0.4, cloud + broad))
+    col = mix(col, lin(0.62, 0.47, 0.30), thin * 0.55 * smooth(0.2, 0.9, warp))
+    save_color("marble_color", col, 91)
+
+
+def luodian():
+    """螺钿盘面：黑漆地，一圈缠枝宝相花用薄贝片嵌成，盘心洒细碎的贝屑。"""
+    n = 1536
+    r, a = polar(n)
+    vine, _ = wreath(n, 0.58, 0.918, 8)
+    # 贝片是一小片一小片拼的，片和片之间露一丝黑漆。
+    seams = smooth(0.0018, 0.0036, crackle(n, n, 420, 31))
+    # 花瓣、叶瓣之间的凹沟也留黑，花才认得出来。
+    grooves = smooth(-0.16, -0.05, vine - blur(vine, 5))
+    inlay = smooth(0.18, 0.34, vine) * seams * grooves
+    # 盘边一圈菱格。
+    p = a * 120
+    lozenge = np.abs((p % 1) - 0.5) * 2 + np.abs(r - 0.955) / 0.017
+    inlay = np.maximum(inlay, 1 - smooth(0.70, 0.82, lozenge))
+    for at, half in ((0.985, 0.0022), (0.930, 0.0022), (0.565, 0.0022), (0.550, 0.0012)):
+        inlay = np.maximum(inlay, ringed(r, at, half))
+    dust = smooth(1.05, 1.2, noise(n, n, 160, 420, 0.0)) * (r < 0.54) * smooth(0.10, 0.53, r)
+    inlay = np.maximum(inlay, dust * 0.9)
+    lacquer = lin(0.060, 0.045, 0.042) * (1 + 0.25 * noise(n, n, 2, 20, 1.0))[..., None]
+    shell = nacre(n, n, 3.0) * (0.80 + 0.30 * smooth(0.2, 1.4, vine))[..., None]
+    save_color("luodian_color", mix(lacquer, shell, inlay), 92)
+
+
+def enamel():
+    """掐丝珐琅盘面：孔雀蓝地，缠枝宝相花，每一块颜色都用一道金丝围着。"""
+    n = 1536
+    r, a = polar(n)
+    vine, far = wreath(n, 0.56, 0.93, 7)
+    body = smooth(0.16, 0.30, vine)
+    # 盘心一朵八瓣莲。
+    t = np.abs((a * 8) % 1 - 0.5) * 2
+    lotus = r < 0.36 * (1 - 0.30 * t ** 2.2)
+    heart = r < 0.20 * (1 - 0.22 * (1 - t) ** 2.0)
+    seed = r < 0.085
+    ray = np.cos(a * 16 * np.pi) * 0.5 + 0.5
+    ground = mix(np.broadcast_to(lin(0.02, 0.30, 0.50), (n, n, 3)), lin(0.05, 0.50, 0.60), np.clip(0.45 + 0.55 * noise(n, n, 2, 40, 0.8), 0, 1))
+    leaf = mix(np.broadcast_to(lin(0.10, 0.46, 0.24), (n, n, 3)), lin(0.62, 0.74, 0.22), smooth(0.4, 1.5, vine) * 0.65)
+    petal = mix(np.broadcast_to(lin(0.70, 0.10, 0.10), (n, n, 3)), lin(0.95, 0.66, 0.62), smooth(0.45, 1.05, far))
+    petal = mix(petal, lin(0.93, 0.74, 0.20), 1 - smooth(0.24, 0.30, far))
+    col = mix(ground, mix(leaf, petal, (far < 1.06).astype(np.float32)), body)
+    # 花瓣从根上的粉红晕到尖上的牙白，花心从深红晕到浅。
+    outer = mix(np.broadcast_to(lin(0.86, 0.44, 0.44), (n, n, 3)), lin(0.94, 0.90, 0.82), smooth(0.17, 0.31, r + 0.02 * ray))
+    core = mix(np.broadcast_to(lin(0.50, 0.05, 0.08), (n, n, 3)), lin(0.84, 0.26, 0.22), smooth(0.08, 0.19, r))
+    col = mix(col, outer, lotus.astype(np.float32))
+    col = mix(col, core, heart.astype(np.float32))
+    col = mix(col, lin(0.93, 0.74, 0.20), seed.astype(np.float32))
+    # 金丝：纹样的轮廓、花瓣的分界，加上地子里一朵朵小勾云。
+    def edge(mask, width):
+        m = blur(mask.astype(np.float32), width)
+        return smooth(0.35, 0.75, 1 - np.abs(m * 2 - 1))
+    wire = np.maximum(edge(body > 0.5, 1.5), np.maximum(edge(lotus, 1.5), np.maximum(edge(heart, 1.5), edge(seed, 1.5))))
+    ribs = (np.abs((a * 8 + 0.5) % 1 - 0.5) * r < 0.0011) & (r > 0.20) & (r < 0.30)
+    wire = np.maximum(wire, blur(ribs.astype(np.float32), 0.8) * 1.2).clip(0, 1)
+    inner = np.abs(vine - blur(vine, 5)) > 0.13
+    wire = np.maximum(wire, edge(inner & (body > 0.5) & (far < 1.0), 1.1) * 0.8)
+    net = crackle(n, n, 1100, 47)
+    wire = np.maximum(wire, (1 - smooth(0.0010, 0.0019, net)) * (1 - blur(body, 5) > 0.93) * ((r > 0.40) & (r < 0.925)))
+    for at, half in ((0.975, 0.022), (0.940, 0.0030), (0.548, 0.0040), (0.395, 0.0030)):
+        wire = np.maximum(wire, ringed(r, at, half))
+    gold = lin(0.93, 0.79, 0.52) * (1 + 0.06 * noise(n, n, 30, 300, 0.4))[..., None]
+    save_color("enamel_color", mix(col, gold, wire), 92)
+    # 丝是金属，色块是玻璃，所以金属度也要一张图。丝略高出釉面。
+    save_gray("enamel_metal", wire)
+    save_gray("enamel_rough", 0.26 + 0.10 * wire)
+    save_normal("enamel_normal", blur(wire.astype(np.float32), 0.8) * 1.0 + 0.10 * noise(n, n, 20, 90, 0.6) * (1 - wire), 1.2)
+
+
 # ---------- 光和烟 ----------
 
 def light():
@@ -578,7 +771,8 @@ def light():
 
 
 GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze, fenqing=fenqing,
-              ru=ru, gilt=gilt, metal=metal, bamboo=bamboo, feather=feather, peacock=peacock, light=light)
+              ru=ru, gilt=gilt, metal=metal, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
+              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel)
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

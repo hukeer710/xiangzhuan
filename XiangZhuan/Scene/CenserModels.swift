@@ -278,15 +278,22 @@ enum TurntableModel {
             if let mesh = s.resource(name: "turntable") { parent.addChild(ModelEntity(mesh: mesh, materials: [m])) }
         }
         /// 盘面嵌十二颗星，盘子转没转一看便知，手上的震动也一颗一格。
-        func stars(_ m: PhysicallyBasedMaterial) {
+        func stars(_ m: PhysicallyBasedMaterial, at out: Float = radius - 0.0125) {
             for k in 0..<12 {
                 let a = Float(k) / 12 * 2 * .pi, big = k % 3 == 0
                 let star = SurfaceMesh.lathe(profile: [[big ? 0.0017 : 0.0010, 0], [big ? 0.0013 : 0.0007, 0.0004], [0, 0.0005]], segments: 20)
                 guard let mesh = star.resource(name: "star") else { continue }
                 let model = ModelEntity(mesh: mesh, materials: [m])
-                model.position = [cos(a) * (r - 0.0125), top, sin(a) * (r - 0.0125)]
+                model.position = [cos(a) * out, top, sin(a) * out]
                 plate.addChild(model)
             }
+        }
+        /// 平的盘面，贴图按俯视铺满整个圆。
+        func face(_ radius: Float, _ m: PhysicallyBasedMaterial) {
+            guard let mesh = SurfaceMesh.disc(radius: radius, rings: 6, segments: 192, height: { _ in 0 }).resource(name: "face") else { return }
+            let model = ModelEntity(mesh: mesh, materials: [m])
+            model.position.y = top
+            plate.addChild(model)
         }
         switch style {
         case .ebony:
@@ -322,6 +329,48 @@ enum TurntableModel {
             if let mesh = sheet.resource(name: "turntable") { plate.addChild(ModelEntity(mesh: mesh, materials: [turned])) }
             stars(assets.plain(UIColor(red: 0.86, green: 0.84, blue: 0.80, alpha: 1), metallic: 1, roughness: 0.3))
             add(base, [[r - 0.026, desk], [r - 0.0145, desk + 0.0003], [r - 0.0120, desk + 0.0018], [r - 0.0145, desk + 0.0034], [r - 0.026, desk + 0.0046], [r - 0.030, desk + 0.0070]], dark)
+        case .luodian:
+            // 黑漆盘：漆面亮得照人，贝片的虹彩就在漆底下。边上一道细金线。
+            var lacquer = assets.plain(UIColor(red: 0.050, green: 0.038, blue: 0.036, alpha: 1), roughness: 0.35)
+            lacquer.clearcoat = 1.0
+            lacquer.clearcoatRoughness = 0.05
+            let gold = assets.surface("brass", tint: UIColor(red: 1, green: 0.86, blue: 0.58, alpha: 1), metallic: 1, tile: [6, 0.1])
+            add(plate, [[r - 0.012, top - 0.0088], [r - 0.0036, top - 0.0084], [r - 0.0006, top - 0.0066], [r + 0.0002, top - 0.0040], [r - 0.0008, top - 0.0014], [r - 0.0030, top]], lacquer)
+            add(plate, [[r - 0.0030, top], [r - 0.0034, top + 0.0003], [r - 0.0044, top + 0.0003], [r - 0.0048, top]], gold)
+            var inlay = assets.surface("luodian", roughness: 0.34)
+            inlay.clearcoat = 1.0
+            inlay.clearcoatRoughness = 0.05
+            face(r - 0.0048, inlay)
+            add(base, [[r - 0.022, desk], [r - 0.0165, desk + 0.0004], [r - 0.0150, desk + 0.0022], [r - 0.0165, desk + 0.0042], [r - 0.024, desk + 0.0050], [r - 0.028, desk + 0.0070]], lacquer)
+        case .marble:
+            // 白石盘面，镶在红木框里，框内侧嵌一圈铜线。
+            var wood = assets.surface("wood", tint: UIColor(red: 0.66, green: 0.38, blue: 0.31, alpha: 1), roughness: 0.75, tile: [6, 0.35])
+            wood.clearcoat = 0.4
+            wood.clearcoatRoughness = 0.22
+            let brass = assets.surface("brass", metallic: 1, tile: [6, 0.1])
+            add(plate, [[r - 0.014, top - 0.0104], [r - 0.0040, top - 0.0100], [r - 0.0006, top - 0.0080], [r + 0.0004, top - 0.0050], [r - 0.0004, top - 0.0018], [r - 0.0026, top + 0.0004], [r - 0.0060, top + 0.0006], [r - 0.0080, top + 0.0002]], wood)
+            add(plate, [[r - 0.0080, top + 0.0002], [r - 0.0083, top + 0.0005], [r - 0.0094, top + 0.0005], [r - 0.0098, top]], brass)
+            var stone = assets.surface("marble", roughness: 0.42)
+            stone.clearcoat = 0.7
+            stone.clearcoatRoughness = 0.10
+            face(r - 0.0098, stone)
+            stars(brass, at: r - 0.0160)
+            add(base, [[r - 0.024, desk], [r - 0.0150, desk + 0.0004], [r - 0.0130, desk + 0.0022], [r - 0.0150, desk + 0.0040], [r - 0.024, desk + 0.0050], [r - 0.030, desk + 0.0070]], wood)
+        case .enamel:
+            // 鎏金的盘胎，边上一圈仰莲，盘面填珐琅。
+            let gold = CenserModels.satin(assets, UIColor(red: 0.96, green: 0.84, blue: 0.64, alpha: 1), tile: [4, 0.6])
+            /// 三十二瓣，瓣瓣饱满。
+            func petals(_ angle: Float, _ height: Float) -> Float {
+                let t = min(max((top - 0.0010 - height) / 0.0030, 0), 1)
+                return 1 + 0.026 * t * (pow(abs(cos(16 * angle)), 0.45) - 0.6)
+            }
+            add(plate, [[r - 0.016, top - 0.0110], [r - 0.0060, top - 0.0104], [r - 0.0014, top - 0.0080], [r + 0.0010, top - 0.0048], [r + 0.0004, top - 0.0022], [r - 0.0018, top - 0.0004]], gold, lobes: petals)
+            add(plate, [[r - 0.0018, top - 0.0004], [r - 0.0032, top + 0.0004], [r - 0.0048, top + 0.0004], [r - 0.0060, top]], gold)
+            var glass = assets.surface("enamel", metallic: 1)
+            glass.clearcoat = 0.8
+            glass.clearcoatRoughness = 0.10
+            face(r - 0.0060, glass)
+            add(base, [[r - 0.026, desk], [r - 0.0145, desk + 0.0003], [r - 0.0120, desk + 0.0018], [r - 0.0145, desk + 0.0034], [r - 0.026, desk + 0.0046], [r - 0.030, desk + 0.0070]], CenserModels.bronze(assets, 0.62, 0.48, 0.38, tile: [3, 0.3]))
         }
         return (plate, base)
     }

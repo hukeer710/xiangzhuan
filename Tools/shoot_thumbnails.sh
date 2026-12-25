@@ -22,12 +22,12 @@ shoot() {
 
 for c in bo qiaoer li ru youer gilt; do shoot "censer.$c" "rough"; done
 for p in cypress sandal agar amber; do shoot "incense.$p" "ready mold.ruyi"; done
-for t in ebony brass; do shoot "turntable.$t" "rough show=turntable"; done
-for t in plain bamboo chain; do shoot "chopsticks.$t" "ready show=chopsticks"; done
-for t in round fan lotus; do shoot "tamper.$t" "ready show=tamper"; done
-for t in goose brush peacock; do shoot "feather.$t" "ready show=feather"; done
-for t in round willow lotus; do shoot "spoon.$t" "ready show=spoon"; done
-for t in axe flat ruyi; do shoot "shovel.$t" "ready show=shovel"; done
+for t in ebony brass luodian marble enamel; do shoot "turntable.$t" "rough show=turntable"; done
+for t in plain bamboo ebony twist chain jade; do shoot "chopsticks.$t" "ready show=chopsticks"; done
+for t in round fan begonia lotus celadon ginkgo; do shoot "tamper.$t" "ready show=tamper"; done
+for t in goose crane brush pheasant peacock whisk; do shoot "feather.$t" "ready show=feather"; done
+for t in round willow bamboo lotus shell gourd; do shoot "spoon.$t" "ready show=spoon"; done
+for t in axe flat leaf ruyi moon bat; do shoot "shovel.$t" "ready show=shovel"; done
 
 python3 - "$TMP" "$OUT" <<'PY'
 import sys

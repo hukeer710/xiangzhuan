@@ -98,6 +98,22 @@ struct CollectionTests {
         #expect(Set(counts).count == counts.count)
     }
 
+    @Test func 进阶的篆模要靠同一档时长的来解锁() throws {
+        for mold in Catalog.items(in: .mold) {
+            guard case .mastery(let base, let count) = mold.rule else { continue }
+            #expect(count > 0)
+            // 顺着往回找，每一步都是同一档时长，最后回到一开始就有的那块。
+            var (current, steps) = (try item(base), 0)
+            while true {
+                #expect(current.minutes == mold.minutes || mold.minutes!.lowerBound >= 120, "\(mold.name) ← \(current.name)")
+                guard case .mastery(let next, _) = current.rule else { break }
+                current = try item(next)
+                steps += 1
+                try #require(steps < 5, "\(mold.name) 的解锁绕圈了")
+            }
+        }
+    }
+
     @Test func 下一件挑最接近的() {
         #expect(Unlocks.next(Practice())?.id == "spoon.willow" || Unlocks.next(Practice())?.id == "mold.hulu")
         #expect(Unlocks.next(Practice(completed: 4, handmade: 0, minutes: 40, perMold: ["mold.yun": 4]))?.id == "mold.hulu")
