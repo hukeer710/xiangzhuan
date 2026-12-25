@@ -2,13 +2,16 @@ import FocusEngine
 import SwiftData
 import SwiftUI
 
-/// 专注记录：上面三个数字，下面按天列出每一炉。
+/// 专注记录：上面三个数字，中间是月历，下面按天列出每一炉。
+/// 在月历上点一天，下面就只列那天的；再点一次恢复全部。
 struct RecordsView: View {
     @Query(sort: \FocusRecord.endedAt, order: .reverse) private var records: [FocusRecord]
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedDay: Date?
 
     var body: some View {
         let results = records.map(\.result)
+        let groups = FocusStats.groupedByDay(results)
         let stats = FocusStats(results: results, now: .now)
         NavigationStack {
             List {
@@ -29,11 +32,33 @@ struct RecordsView: View {
                         description: Text("烧完一炉香，这里就会记下来。")
                     )
                     .listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        FocusCalendarView(results: results, selectedDay: $selectedDay)
+                    }
                 }
 
-                ForEach(FocusStats.groupedByDay(results), id: \.day) { group in
-                    Section(Self.dayTitle(group.day)) {
-                        ForEach(group.results, id: \.startedAt) { RecordRow(result: $0) }
+                if let selectedDay {
+                    Section {
+                        if let group = groups.first(where: { $0.day == selectedDay }) {
+                            ForEach(group.results, id: \.startedAt) { RecordRow(result: $0) }
+                        } else {
+                            Text("这天没有记录").foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        HStack {
+                            Text(Self.dayTitle(selectedDay))
+                            Spacer()
+                            Button("显示全部") { self.selectedDay = nil }
+                                .font(.footnote)
+                                .tint(.orange)
+                        }
+                    }
+                } else {
+                    ForEach(groups, id: \.day) { group in
+                        Section(Self.dayTitle(group.day)) {
+                            ForEach(group.results, id: \.startedAt) { RecordRow(result: $0) }
+                        }
                     }
                 }
             }
