@@ -20,15 +20,15 @@ final class SceneAssets {
         "wood_color", "ash_color", "powder_color", "burnt_color",
         "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_glow",
         "bronze_color", "gilt_color", "loose_color", "peacock_color",
-        "brass_color", "bamboo_color", "feather_color", "glow",
+        "brass_color", "honed_color", "bamboo_color", "feather_color", "glow",
         "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
-        "bronze_normal", "gilt_normal", "brass_normal", "bamboo_normal", "loose_normal", "feather_normal",
+        "bronze_normal", "gilt_normal", "brass_normal", "honed_normal", "bamboo_normal", "loose_normal", "feather_normal",
         "crane_normal", "pheasant_normal", "enamel_normal",
     ]
-    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "enamel_rough", "enamel_metal"]
+    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal"]
     private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
 
     init() async {
@@ -107,7 +107,7 @@ final class SceneAssets {
         if let normal = texture(maps.normal, .normal) { m.normal = .init(texture: normal) }
         weathered.append((key, m))
         // 一套炉瓶三事不到十件，留两套：桌上一套，收藏柜里看着一套。
-        if weathered.count > 20 { weathered.removeFirst() }
+        if weathered.count > 24 { weathered.removeFirst() }
         return m
     }
 

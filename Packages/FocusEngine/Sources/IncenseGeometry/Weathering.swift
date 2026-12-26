@@ -99,9 +99,11 @@ public struct Weathering: Sendable {
     public var finish: Finish
     public var wear: ShapeWear
     public var joints: [Joint]
+    /// 扁平的圆片：斑驳按俯视的位置取。绕着圈取的话，越靠中心挤得越紧，会拉成一道道放射的条纹。
+    public var isFlat: Bool
 
-    public init(_ finish: Finish, wear: ShapeWear, joints: [Joint] = []) {
-        (self.finish, self.wear, self.joints) = (finish, wear, joints)
+    public init(_ finish: Finish, wear: ShapeWear, joints: [Joint] = [], isFlat: Bool = false) {
+        (self.finish, self.wear, self.joints, self.isFlat) = (finish, wear, joints, isFlat)
     }
 
     /// - Parameters:
@@ -130,8 +132,15 @@ public struct Weathering: Sendable {
                         let near = joints.filter { simd_distance($0.point, point) < $0.size * 2.2 }
                         for x in 0..<width {
                             let u = (Float(x) + 0.5) / Float(width)
-                            let g = Self.sample(grain, [u, v] * grainRepeats)
-                            let far = Self.sample(grain, [u * max((grainRepeats.x * 0.4).rounded(), 1) + 0.37, v * grainRepeats.y * 0.41 + 0.19]).x
+                            let g: SIMD3<Float>, far: Float
+                            if isFlat {
+                                let angle = u * 2 * .pi, spot = SIMD2(cos(angle), sin(angle)) * point.x / 0.12
+                                g = Self.sample(grain, spot)
+                                far = Self.sample(grain, spot * 0.41 + SIMD2(0.37, 0.19)).x
+                            } else {
+                                g = Self.sample(grain, [u, v] * grainRepeats)
+                                far = Self.sample(grain, [u * max((grainRepeats.x * 0.4).rounded(), 1) + 0.37, v * grainRepeats.y * 0.41 + 0.19]).x
+                            }
                             var seam: Float = 0
                             for joint in near {
                                 var turn = abs(u * 2 * .pi - joint.angle).truncatingRemainder(dividingBy: 2 * .pi)

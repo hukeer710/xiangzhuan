@@ -453,17 +453,59 @@ def gilt():
 
 # ---------- 模具、灰押 ----------
 
+def scratches(n, count, longest):
+    """零星的细划痕，长短、方向、深浅都不一样，首尾相接。返回 0...1。"""
+    big = Image.new("L", (n * 2, n * 2), 0)
+    draw = ImageDraw.Draw(big)
+    for _ in range(count):
+        x, y, a = rng.random() * 2 * n, rng.random() * 2 * n, rng.random() * np.pi
+        l, bow = longest * 2 * (0.15 + 0.85 * rng.random() ** 2), rng.normal() * 0.12
+        pts = [(x + np.cos(a + bow * t) * l * t, y + np.sin(a + bow * t) * l * t) for t in np.linspace(0, 1, 9)]
+        for dx in (-2 * n, 0, 2 * n):
+            for dy in (-2 * n, 0, 2 * n):
+                draw.line([(p + dx, q + dy) for p, q in pts], fill=int(70 + 185 * rng.random() ** 2), width=2)
+    return np.asarray(big.resize((n, n), Image.BOX), np.float32) / 255
+
+
+def tarnish(n, dark, bright):
+    """用久了的铜：大片氧化得深，手常碰的地方还亮。返回 (氧化 0...1, 云, 划痕)。"""
+    cloud = noise(n, n, 1, 60, 1.25)
+    spots = smooth(0.9, 1.5, noise(n, n, 20, 130, 0.5)) * smooth(-0.2, 0.7, noise(n, n, 2, 9, 0.8))
+    old = np.clip(smooth(dark, bright, cloud) + 0.55 * spots, 0, 1)
+    return old, cloud, scratches(n, 420, 0.22 * n)
+
+
 def metal():
-    """拉丝黄铜：手工磨出的细划痕，带一点指印似的暗斑。给铜模和铜灰押用。"""
+    """用久了的黄铜：手工磨出的细纹，氧化的深斑，各个方向的划痕。给铜模、灰押和细柄用。"""
     n = 1024
     hair = noise(n, n, 60, 500, 0.2, (1, 40))
-    hair2 = noise(n, n, 60, 500, 0.2, (9, 1))
-    smudge = noise(n, n, 1, 14, 1.2)
-    col = lin(0.89, 0.74, 0.50) * (1 + 0.07 * hair + 0.12 * smudge)[..., None]
-    col = mix(col, lin(0.52, 0.38, 0.24), smooth(0.45, 1.3, smudge + 0.25 * hair2) * 0.6)
+    old, cloud, cut = tarnish(n, -0.15, 1.0)
+    col = mix(lin(0.86, 0.71, 0.47) * (1 + 0.05 * hair + 0.05 * cloud)[..., None], lin(0.50, 0.37, 0.23), old * 0.80)
+    col = mix(col, lin(0.93, 0.80, 0.57), cut * 0.45)
     save_color("brass_color", col, 91)
-    save_gray("brass_rough", 0.31 + 0.05 * hair + 0.12 * smudge)
-    save_normal("brass_normal", hair * 0.35 + hair2 * 0.15, 0.6)
+    save_gray("brass_rough", 0.28 + 0.04 * hair + 0.22 * old + 0.10 * cut)
+    save_normal("brass_normal", hair * 0.26 - cut * 1.1, 0.6)
+
+
+def honed():
+    """锤打后磨光的铜片：一个个浅浅的锤坑，颜色只存深浅，调用时再染成黄铜、白铜或紫铜。"""
+    n = 1024
+    # 锤坑：每个点到最近锤心的距离，锤心大致均匀、略有错落。
+    m = 13
+    cx, cy = np.meshgrid(np.arange(m), np.arange(m))
+    pts = (np.stack([cx, cy], -1).reshape(-1, 2) + 0.5 + rng.uniform(-0.36, 0.36, (m * m, 2))) / m
+    u, v = grid(n, n)
+    near = np.full((n, n), 9.0, np.float32)
+    for px, py in pts:
+        dx, dy = np.abs(u - px), np.abs(v - py)
+        near = np.minimum(near, np.hypot(np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy)))
+    dent = np.clip(near * m, 0, 1) ** 2
+    old, cloud, cut = tarnish(n, 0.0, 1.3)
+    ridge = smooth(0.35, 0.85, dent)
+    tone = (0.92 + 0.05 * cloud) * (1 - 0.46 * old * (1 - 0.5 * ridge)) + 0.08 * cut + 0.05 * ridge
+    save_color("honed_color", np.repeat(np.clip(tone, 0, 1)[..., None], 3, 2), 91)
+    save_gray("honed_rough", 0.27 + 0.20 * old + 0.08 * cut + 0.02 * cloud)
+    save_normal("honed_normal", dent * 7.0 - cut * 0.9, 0.6)
 
 
 def bamboo():
@@ -784,7 +826,7 @@ def light():
 
 
 GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze,
-              ru=ru, gilt=gilt, metal=metal, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
+              ru=ru, gilt=gilt, metal=metal, honed=honed, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
               crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain)
 
 if __name__ == "__main__":

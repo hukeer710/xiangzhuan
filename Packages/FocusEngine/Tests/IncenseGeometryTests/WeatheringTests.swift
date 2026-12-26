@@ -39,4 +39,19 @@ struct WeatheringTests {
         // 平的地方法线朝正前方。
         #expect(maps.normal.pixels[row * 4 + 2] > 250)
     }
+
+    @Test func 圆片中心不会有放射的条纹() {
+        // 当中一道黑、两边白的细节图，圆心落在白处：俯视着取，靠近圆心的一圈同色；绕着圈取就有黑有白。
+        var pixels = [UInt8](repeating: 255, count: 64 * 64 * 4)
+        for y in 0..<64 { for x in 16..<48 { for c in 0..<3 { pixels[(y * 64 + x) * 4 + c] = 0 } } }
+        let grain = Raster(width: 64, height: 64, pixels: pixels)
+        let skin = SIMD3<Float>(0.5, 0.3, 0.1)
+        let wear = ShapeWear(profile: [[0.020, 0], [0.021, 0]])
+        func spread(_ isFlat: Bool) -> Int {
+            let map = Weathering(.bronze(skin: skin, deep: skin * 0.2, bare: skin, polish: 0), wear: wear, isFlat: isFlat).bake(width: 128, height: 4, grain: grain).color
+            let row = (0..<128).map { Int(map.pixels[$0 * 4]) }
+            return row.max()! - row.min()!
+        }
+        #expect(spread(true) < spread(false) / 2)
+    }
 }

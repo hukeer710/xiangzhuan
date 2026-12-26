@@ -109,6 +109,20 @@ enum CenserModels {
         return m
     }
 
+    /// 灰押盘面这类小件：边上磨亮，座子根上积垢。
+    enum SmallMetal: String { case brass, silver, copper }
+    static func worn(_ name: String, _ metal: SmallMetal, _ line: [SIMD2<Float>], _ assets: SceneAssets) -> PhysicallyBasedMaterial {
+        func l(_ r: Float, _ g: Float, _ b: Float) -> SIMD3<Float> { SIMD3(pow(r, 2.2), pow(g, 2.2), pow(b, 2.2)) }
+        let finish: Weathering.Finish = switch metal {
+        case .brass: .bronze(skin: l(0.78, 0.62, 0.39), deep: l(0.52, 0.38, 0.23), bare: l(0.94, 0.80, 0.55), polish: 0.42)
+        case .silver: .bronze(skin: l(0.74, 0.72, 0.68), deep: l(0.46, 0.43, 0.40), bare: l(0.92, 0.90, 0.86), polish: 0.42)
+        case .copper: .bronze(skin: l(0.66, 0.36, 0.26), deep: l(0.40, 0.20, 0.15), bare: l(0.90, 0.58, 0.44), polish: 0.36)
+        }
+        var m = assets.aged("\(metal.rawValue).\(name)", Weathering(finish, wear: ShapeWear(profile: line, reach: 0.0012), isFlat: true), size: [512, 512])
+        m.metallic = .init(floatLiteral: 1)
+        return m
+    }
+
     /// 第 `i` 只足的方向。一只足正对着人。
     private static func legAngle(_ i: Int) -> Float { Float(i) / 3 * 2 * .pi + .pi / 2 }
 

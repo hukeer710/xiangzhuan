@@ -44,7 +44,7 @@ enum ToolKit {
     private static func lustrous(_ assets: SceneAssets, _ name: String, tile: SIMD2<Float> = [1, 1]) -> PhysicallyBasedMaterial {
         var m = assets.surface(name, roughness: 0.38, tile: tile, specular: 0.6)
         m.clearcoat = 0.8
-        m.clearcoatRoughness = 0.12
+        m.clearcoatRoughness = 0.18
         return m
     }
 
@@ -306,7 +306,7 @@ enum ToolKit {
         whisk.addChild(cap)
         var lacquer = assets.plain(UIColor(red: 0.50, green: 0.075, blue: 0.045, alpha: 1), roughness: 0.4)
         lacquer.clearcoat = 1.0
-        lacquer.clearcoatRoughness = 0.08
+        lacquer.clearcoatRoughness = 0.18
         whisk.addChild(rod((0...40).map { SIMD3<Float>(0, root + 0.007 + 0.066 * Float($0) / 40, 0) }, side: [1, 0, 0], lacquer) { t in
             SIMD2(repeating: 0.0023 + 0.0009 * sin(t * .pi))
         })
@@ -492,9 +492,9 @@ enum ToolKit {
             bend(CGPoint(x: 11.4, y: w * 0.66), CGPoint(x: 17, y: w * 0.68), CGPoint(x: 20.5, y: w * 0.50), CGPoint(x: 16.6, y: w * 0.36))
             bend(CGPoint(x: 16.6, y: w * 0.36), CGPoint(x: 23, y: w * 0.40), CGPoint(x: 27, y: w * 0.20), CGPoint(x: 30, y: 3.0))
         }
-        let line = CGMutablePath()
-        line.addLines(between: half + half.reversed().map { CGPoint(x: $0.x, y: -$0.y) })
-        line.closeSubpath()
+        let outline = CGMutablePath()
+        outline.addLines(between: half + half.reversed().map { CGPoint(x: $0.x, y: -$0.y) })
+        outline.closeSubpath()
         /// 铲面和柄的颜色。
         let (tint, metal): (UIColor, PhysicallyBasedMaterial) = switch style {
         case .axe, .flat: (UIColor(red: 0.90, green: 0.75, blue: 0.51, alpha: 1), brass(assets))
@@ -503,10 +503,12 @@ enum ToolKit {
         case .leaf: (UIColor(red: 0.62, green: 0.66, blue: 0.42, alpha: 1), brass(assets))
         case .bat: (copperTint, copper(assets))
         }
-        // 铲面是锤平磨光的，一整片干净的光，不要拉丝纹。
-        let honed = assets.plain(tint, metallic: 1, roughness: 0.34)
-        let blade = MoldModel.extrude(Path(line.normalized(using: .winding)), depth: 0.0010, chamfer: 0.0003, crown: 0.30, honed)
-        ornament(blade, style, honed, assets)
+        // 铲面是一锤一锤打平再磨光的，留着浅浅的锤坑。
+        let honed = assets.surface("honed", tint: tint, metallic: 1, tile: [22, 22])
+        // 纹饰是细细一道，锤坑和贴图都看不出来，用纯色。
+        let line = assets.plain(tint, metallic: 1, roughness: 0.30)
+        let blade = MoldModel.extrude(Path(outline.normalized(using: .winding)), depth: 0.0010, chamfer: 0.0003, crown: 0.30, honed)
+        ornament(blade, style, line, assets)
         let tilt: Float = 0.44
         let joint: Float = switch style {
         case .flat, .leaf: 0.0315
