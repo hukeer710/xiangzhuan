@@ -191,7 +191,7 @@ def powder():
     g = grains(n, 45, 110, 0.7)
     dark = smooth(0.9, 1.3, noise(n, n, 30, 90, 0.0))
     light = smooth(0.95, 1.3, noise(n, n, 40, 110, 0.0))
-    tone = 0.50 + 0.52 * g + 0.42 * light - 0.42 * dark
+    tone = 0.60 + 0.50 * g + 0.40 * light - 0.38 * dark
     save_color("powder_color", np.repeat(tone[..., None], 3, 2), 92)
     save_normal("powder_normal", g + 0.45 * noise(n, n, 6, 30, 0.8), 3.6)
 
