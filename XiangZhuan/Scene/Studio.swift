@@ -1,4 +1,5 @@
 import CoreGraphics
+import IncenseGeometry
 import RealityKit
 import UIKit
 
@@ -61,35 +62,10 @@ enum Studio {
         for child in entity.children { receiveEnvironment(child, from: source) }
     }
 
-    /// 用代码画的环境全景图（高动态范围）：暗屋子、一盏暖灯、一扇冷窗、头顶一片柔光。
+    /// 屋子的环境全景图，见 `RoomLight`。
     static func environmentImage() -> CGImage {
-        let w = 512, h = 256
-        var pixels = [Float](repeating: 1, count: w * h * 4)
-        /// 柔边的方形光源：方位角、仰角、半宽、半高（度）。
-        func box(_ az: Float, _ el: Float, _ a0: Float, _ e0: Float, _ hw: Float, _ hh: Float, _ soft: Float) -> Float {
-            var d = abs(az - a0)
-            if d > 180 { d = 360 - d }
-            let x = max(0, min(1, (hw + soft - d * cos(el * .pi / 180)) / soft))
-            let y = max(0, min(1, (hh + soft - abs(el - e0)) / soft))
-            return x * x * (3 - 2 * x) * y * y * (3 - 2 * y)
-        }
-        for y in 0..<h {
-            let el = 90 - (Float(y) + 0.5) / Float(h) * 180
-            for x in 0..<w {
-                // 图的正中是相机看出去的方向（-z），向右是 +x。
-                let az = (Float(x) + 0.5) / Float(w) * 360 - 180
-                let up = max(el, 0) / 90
-                var c = el > 0
-                    ? SIMD3<Float>(0.050, 0.040, 0.034) + SIMD3<Float>(0.045, 0.040, 0.038) * up
-                    : SIMD3<Float>(0.130, 0.080, 0.052)
-                c += SIMD3(8.0, 6.3, 4.4) * box(az, el, -72, 38, 13, 11, 9)       // 暖灯
-                c += SIMD3(0.75, 1.0, 1.45) * box(az, el, 100, 28, 20, 26, 6)     // 冷窗
-                c += SIMD3(0.55, 0.46, 0.38) * box(az, el, 0, 82, 60, 16, 22)     // 顶上的柔光
-                c += SIMD3(1.9, 1.62, 1.32) * box(az, el, 172, 26, 38, 20, 16)   // 身后的一面亮墙，照亮炉子正面
-                let i = (y * w + x) * 4
-                pixels[i] = c.x; pixels[i + 1] = c.y; pixels[i + 2] = c.z
-            }
-        }
+        let w = 1024, h = 512
+        let pixels = RoomLight.panorama(width: w, height: h)
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue
             | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         let data = pixels.withUnsafeBytes { Data($0) }

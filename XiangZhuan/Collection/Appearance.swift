@@ -20,10 +20,10 @@ enum PowderStyle: String, CaseIterable, Sendable {
     /// 改颜色时要同步改 `Tools/bake_textures.py` 里的 POWDERS，再重做 ember 贴图。
     var tint: Tint {
         switch self {
-        case .cypress: Tint(r: 0.56, g: 0.41, b: 0.28)
+        case .cypress: Tint(r: 0.49, g: 0.32, b: 0.20)
         case .sandal: Tint(r: 0.64, g: 0.31, b: 0.19)
         case .agar: Tint(r: 0.30, g: 0.205, b: 0.145)
-        case .amber: Tint(r: 0.74, g: 0.54, b: 0.27)
+        case .amber: Tint(r: 0.72, g: 0.45, b: 0.15)
         }
     }
 }

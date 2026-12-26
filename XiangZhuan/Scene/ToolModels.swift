@@ -23,7 +23,8 @@ enum MoldModel {
         let plate = circle(radius).subtracting(slot.normalized(using: .winding), using: .winding)
 
         var material = switch pattern.metal {
-        case .brass: assets.surface("brass", metallic: 1, tile: [9, 9])
+        // 板面平，太光滑就只照出头顶的暗处；磨毛一点才亮，浅色的香粉落上去才看得清。
+        case .brass: assets.surface("brass", metallic: 1, roughness: 1.5, tile: [9, 9])
         // 白铜没有黄铜的颜色，只有灰白的亮。
         case .silver: assets.surface("brass", tint: ToolKit.silverTint, usesColorMap: false, metallic: 1, roughness: 0.95, tile: [9, 9])
         case .black: assets.surface("brass", tint: UIColor(red: 0.185, green: 0.172, blue: 0.178, alpha: 1), usesColorMap: false, metallic: 1, roughness: 0.95, tile: [9, 9])
@@ -141,19 +142,19 @@ enum TamperModel {
         let tool = Entity()
         switch style {
         case .round:
-            disc(tool, radius: 0.020, brass)
+            disc(tool, radius: 0.020, .brass, assets)
             let wood = assets.surface("wood", tint: UIColor(red: 0.80, green: 0.58, blue: 0.50, alpha: 1), roughness: 0.8, tile: [0.6, 1])
             handle(tool, neck: brass, grip: wood, assets)
         case .lotus:
             let silver = assets.surface("brass", tint: UIColor(red: 0.84, green: 0.82, blue: 0.78, alpha: 1), usesColorMap: false, metallic: 1, roughness: 0.95)
-            disc(tool, radius: 0.030, silver)
+            disc(tool, radius: 0.030, .silver, assets)
             lotus(tool, brass)
             handle(tool, neck: silver, grip: nil, assets)
         case .begonia:
             let copper = ToolKit.copper(assets)
             /// 海棠形：四个圆瓣，瓣和瓣之间收一个角。只有盘面是花形，当中的座子还是圆的。
             func quatrefoil(_ angle: Float) -> Float { 0.80 + 0.23 * pow(abs(cos(2 * angle)), 0.62) }
-            disc(tool, radius: 0.025, copper) { angle, height in
+            disc(tool, radius: 0.025, .copper, assets) { angle, height in
                 let t = min(max((0.0042 - height) / 0.0008, 0), 1)
                 return 1 + (quatrefoil(angle) - 1) * t
             }
@@ -171,8 +172,7 @@ enum TamperModel {
             celadon(tool, assets)
         case .ginkgo:
             // 鎏金的叶面，叶脉从叶柄散开，当中一道缺口。
-            // 和铲面一样是磨光的，拉丝纹会和叶脉打架。
-            var gold = assets.plain(UIColor(red: 0.93, green: 0.74, blue: 0.42, alpha: 1), metallic: 1, roughness: 0.32)
+            var gold = assets.surface("brass", tint: UIColor(red: 1, green: 0.95, blue: 0.84, alpha: 1), metallic: 1, roughness: 0.95, tile: [1.4, 1.4])
             gold.clearcoat = 0.4
             gold.clearcoatRoughness = 0.2
             let thick: Float = 0.0026
@@ -199,13 +199,21 @@ enum TamperModel {
         return tool
     }
 
-    /// 压灰的圆片：边上磨圆，背面当中鼓一个座子接柄。
-    private static func disc(_ tool: Entity, radius r: Float, _ material: PhysicallyBasedMaterial, lobes: ((Float, Float) -> Float)? = nil) {
-        let profile: [SIMD2<Float>] = [
+    /// 压灰的圆片，按形状做旧。
+    private static func disc(_ tool: Entity, radius r: Float, _ metal: CenserModels.SmallMetal, _ assets: SceneAssets, lobes: ((Float, Float) -> Float)? = nil) {
+        disc(tool, radius: r, CenserModels.worn("disc\(Int(r * 10000))", metal, plate(r), assets), lobes: lobes)
+    }
+
+    /// 边上磨圆，背面当中鼓一个座子接柄。
+    private static func plate(_ r: Float) -> [SIMD2<Float>] {
+        SurfaceMesh.smoothProfile([
             [0, 0], [r - 0.0016, 0], [r - 0.0002, 0.0008], [r, 0.0018], [r - 0.0010, 0.0028], [r * 0.80, 0.0032], [r * 0.45, 0.0036],
             [0.0062, 0.0044], [0.0046, 0.0066], [0.0040, 0.0090], [0, 0.0094],
-        ]
-        let s = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile(profile, subdivisions: 6), segments: lobes == nil ? 96 : 240, lobes: lobes)
+        ], subdivisions: 6)
+    }
+
+    private static func disc(_ tool: Entity, radius r: Float, _ material: PhysicallyBasedMaterial, lobes: ((Float, Float) -> Float)? = nil) {
+        let s = SurfaceMesh.lathe(profile: plate(r), segments: lobes == nil ? 96 : 240, lobes: lobes)
         if let mesh = s.resource(name: "tamper") { tool.addChild(ModelEntity(mesh: mesh, materials: [material])) }
     }
 

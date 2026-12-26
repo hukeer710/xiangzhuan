@@ -475,7 +475,11 @@ final class IncenseScene {
         ember.addChild(SceneEffects.sparks())
         incense.addChild(ember)
 
-        for (life, width, seed, opacity): (Float, Float, Float, Float) in [(4.6, 0.0105, 0.3, 0.60), (4.0, 0.0070, 4.1, 0.45)] {
+        for (life, width, seed, opacity): (Float, Float, Float, Float) in [
+            (4.6, 0.0125, 0.3, 0.62), (4.0, 0.0080, 4.1, 0.46),
+            // 最后一层又宽又淡，是散开的余烟，衬在两缕后面。
+            (5.2, 0.0230, 7.7, 0.20),
+        ] {
             let tint = UIColor(red: 0.60, green: 0.61, blue: 0.64, alpha: 1)
             let ribbon = SmokeRibbon(material: assets.overlay("smoke", tint: tint, opacity: opacity), lifetime: life, width: width, seed: seed)
             smoke.append(ribbon)

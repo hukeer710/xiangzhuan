@@ -112,6 +112,13 @@ def wood():
     i = np.floor(at).astype(int) % m
     k = at - np.floor(at)
     ring = (rings[i] * (1 - k) + rings[(i + 1) % m] * k).astype(np.float32)
+    # 两块板拼的桌面：纹理在拼缝处错开，深浅差一点。
+    seams = (0.30, 0.93)
+    plank = ((v > seams[0]) & (v < seams[1])).astype(np.float32)
+    ring = np.where(plank > 0, ring, np.roll(ring[::-1], 700, 1))
+    gap = np.minimum(np.abs(v - seams[0]), np.abs(v - seams[1])) * n   # 像素；一像素 0.35 毫米
+    seam = 1 - smooth(0.6, 2.2, gap)
+    ease = 1 - smooth(1.0, 7.0, gap)                                    # 倒过的板边
     fibre = noise(n, n, 60, 1000, 0.45, (1, 30))
     pores = smooth(0.70, 1.10, noise(n, n, 120, 1000, 0.1, (1, 22)))
     broad = noise(n, n, 1, 6, 1.3, (1, 2.5))
@@ -119,9 +126,15 @@ def wood():
     col = mix(np.broadcast_to(a, (n, n, 3)), b, np.clip(0.42 + 0.60 * ring, 0, 1))
     col = col * (1 + 0.12 * fibre + 0.16 * broad)[..., None]
     col = mix(col, c, pores * 0.50)
+    col = col * (1 - 0.13 * plank)[..., None]
+    # 用旧了：细划痕顺着各个方向，大片的蜡有厚有薄。
+    scratch = smooth(1.05, 1.5, noise(n, n, 30, 700, 0.1, (1, 14))) + 0.7 * smooth(1.15, 1.6, noise(n, n, 30, 700, 0.1, (9, 1)))
+    wax = noise(n, n, 1, 9, 1.1)
+    col = col * (1 + 0.10 * scratch)[..., None]
+    col = mix(col, lin(0.05, 0.032, 0.022), np.clip(seam + 0.25 * ease, 0, 1))
     save_color("wood_color", col, 88)
-    save_normal("wood_normal", -pores * 0.9 + fibre * 0.16 - ring * 0.05, 0.55)
-    save_gray("wood_rough", 0.44 + 0.06 * fibre + 0.18 * pores + 0.05 * ring + 0.05 * broad)
+    save_normal("wood_normal", -pores * 0.9 + fibre * 0.16 - ring * 0.05 - ease * 1.6 - seam * 2.5, 0.55)
+    save_gray("wood_rough", 0.40 + 0.06 * fibre + 0.18 * pores + 0.05 * ring + 0.09 * wax + 0.10 * scratch + 0.3 * seam)
 
 
 # ---------- 香灰、香粉 ----------
@@ -141,12 +154,15 @@ def ash():
     press = smooth(0.0, 0.28, t) * (1 - smooth(0.28, 1.0, t)) - 0.5
     press *= smooth(0.10, 0.30, r) * (1 - smooth(0.90, 0.99, r))
     arcs = 0.12 * np.sin(r * 150 + 2 * mid) * smooth(0.2, 0.5, r)
-    height = fine * 0.55 + mid * 0.9 + press * 5.0 + arcs * 1.2
+    grit = noise(n, n, 300, 1000, 0.0)
+    height = fine * 0.75 + grit * 0.55 + mid * 0.9 + press * 2.6 + arcs * 0.8
     save_normal("ash_normal", height, 1.0)
     base = lin(0.785, 0.775, 0.755)
     speck = smooth(0.95, 1.3, noise(n, n, 200, 900, 0.0))
-    col = base * (1 + 0.05 * fine + 0.055 * mid + 0.018 * press)[..., None]
-    col = mix(col, lin(0.45, 0.42, 0.39), speck * 0.5)
+    # 贴着炉壁的一圈照不到光，也常留着旧灰。
+    wall = smooth(0.86, 1.0, r + 0.012 * mid)
+    col = base * ((1 + 0.06 * fine + 0.05 * grit + 0.07 * mid + 0.012 * press) * (1 - 0.42 * wall))[..., None]
+    col = mix(col, lin(0.45, 0.42, 0.39), speck * 0.6)
     save_color("ash_color", col, 90)
 
 
@@ -175,9 +191,9 @@ def powder():
     g = grains(n, 45, 110, 0.7)
     dark = smooth(0.9, 1.3, noise(n, n, 30, 90, 0.0))
     light = smooth(0.95, 1.3, noise(n, n, 40, 110, 0.0))
-    tone = 0.62 + 0.40 * g + 0.30 * light - 0.35 * dark
+    tone = 0.60 + 0.50 * g + 0.40 * light - 0.38 * dark
     save_color("powder_color", np.repeat(tone[..., None], 3, 2), 92)
-    save_normal("powder_normal", g + 0.35 * noise(n, n, 6, 30, 0.8), 2.6)
+    save_normal("powder_normal", g + 0.45 * noise(n, n, 6, 30, 0.8), 3.6)
 
     # 香篆烧成的灰：偏白、松脆，横着有细裂纹。
     g2 = grains(n, 40, 120, 0.8)
@@ -192,10 +208,10 @@ def powder():
 
 # 四种香粉的颜色，要和 Appearance.powder 保持一致。
 POWDERS = {
-    "cypress": (0.56, 0.41, 0.28),
+    "cypress": (0.49, 0.32, 0.20),
     "sandal": (0.64, 0.31, 0.19),
     "agar": (0.30, 0.205, 0.145),
-    "amber": (0.74, 0.54, 0.27),
+    "amber": (0.72, 0.45, 0.15),
 }
 
 
@@ -250,6 +266,16 @@ def bronze():
     save_normal("bronze_normal", mid * 0.5 + fine * 0.10 - pits * 0.45, 0.5)
 
 
+def grain():
+    """给 `Weathering` 用的循环细节图，约 12 厘米见方。红 = 洇开的云，绿 = 细纹，蓝 = 小坑。"""
+    n = 1024
+    cloud = noise(n, n, 1, 40, 1.15) + 0.35 * noise(n, n, 20, 120, 0.7)
+    fine = 0.7 * noise(n, n, 60, 480, 0.3, (1, 5)) + 0.5 * noise(n, n, 60, 480, 0.3, (5, 1))
+    pits = smooth(0.95, 1.45, noise(n, n, 40, 200, 0.2)) * smooth(-0.1, 0.8, noise(n, n, 3, 14, 0.8))
+    img = np.stack([cloud * 0.42 + 0.5, fine * 0.40 + 0.5, pits], -1)
+    Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / "grain.png", optimize=True)
+
+
 def crackle(h, w, cells, seed):
     """开片：循环的泰森多边形边界，带一点弯。"""
     r = np.random.default_rng(seed)
@@ -271,19 +297,6 @@ def crackle(h, w, cells, seed):
         d1 = np.where(near, d, d1)
     return d2 - d1
 
-
-def fenqing():
-    """龙泉粉青釉：像玉一样匀净，只有极淡的深浅和几处釉泡。绕炉一圈重复两次。"""
-    u, v = grid(H, W)
-    st = (1.0, 0.25)
-    cloud = noise(H, W, 1, 10, 1.4, st)
-    speck = smooth(1.0, 1.4, noise(H, W, 60, 250, 0.1, st))
-    pale, jade, deep = lin(0.69, 0.80, 0.72), lin(0.56, 0.71, 0.625), lin(0.43, 0.59, 0.515)
-    col = mix(np.broadcast_to(jade, (H, W, 3)), pale, np.clip(0.30 + 0.45 * cloud, 0, 1))
-    # 靠下的地方釉积得厚，颜色深一点。
-    col = mix(col, deep, 0.45 * (1 - smooth(0.05, 0.55, v)))
-    col = mix(col, lin(0.75, 0.83, 0.76), speck * 0.25)
-    save_color("fenqing_color", col, 92)
 
 
 def ru():
@@ -440,17 +453,59 @@ def gilt():
 
 # ---------- 模具、灰押 ----------
 
+def scratches(n, count, longest):
+    """零星的细划痕，长短、方向、深浅都不一样，首尾相接。返回 0...1。"""
+    big = Image.new("L", (n * 2, n * 2), 0)
+    draw = ImageDraw.Draw(big)
+    for _ in range(count):
+        x, y, a = rng.random() * 2 * n, rng.random() * 2 * n, rng.random() * np.pi
+        l, bow = longest * 2 * (0.15 + 0.85 * rng.random() ** 2), rng.normal() * 0.12
+        pts = [(x + np.cos(a + bow * t) * l * t, y + np.sin(a + bow * t) * l * t) for t in np.linspace(0, 1, 9)]
+        for dx in (-2 * n, 0, 2 * n):
+            for dy in (-2 * n, 0, 2 * n):
+                draw.line([(p + dx, q + dy) for p, q in pts], fill=int(70 + 185 * rng.random() ** 2), width=2)
+    return np.asarray(big.resize((n, n), Image.BOX), np.float32) / 255
+
+
+def tarnish(n, dark, bright):
+    """用久了的铜：大片氧化得深，手常碰的地方还亮。返回 (氧化 0...1, 云, 划痕)。"""
+    cloud = noise(n, n, 1, 60, 1.25)
+    spots = smooth(0.9, 1.5, noise(n, n, 20, 130, 0.5)) * smooth(-0.2, 0.7, noise(n, n, 2, 9, 0.8))
+    old = np.clip(smooth(dark, bright, cloud) + 0.55 * spots, 0, 1)
+    return old, cloud, scratches(n, 420, 0.22 * n)
+
+
 def metal():
-    """拉丝黄铜：手工磨出的细划痕，带一点指印似的暗斑。给铜模和铜灰押用。"""
+    """用久了的黄铜：手工磨出的细纹，氧化的深斑，各个方向的划痕。给铜模、灰押和细柄用。"""
     n = 1024
     hair = noise(n, n, 60, 500, 0.2, (1, 40))
-    hair2 = noise(n, n, 60, 500, 0.2, (9, 1))
-    smudge = noise(n, n, 1, 14, 1.2)
-    col = lin(0.89, 0.74, 0.50) * (1 + 0.07 * hair + 0.12 * smudge)[..., None]
-    col = mix(col, lin(0.52, 0.38, 0.24), smooth(0.45, 1.3, smudge + 0.25 * hair2) * 0.6)
+    old, cloud, cut = tarnish(n, -0.15, 1.0)
+    col = mix(lin(0.86, 0.71, 0.47) * (1 + 0.05 * hair + 0.05 * cloud)[..., None], lin(0.50, 0.37, 0.23), old * 0.80)
+    col = mix(col, lin(0.93, 0.80, 0.57), cut * 0.45)
     save_color("brass_color", col, 91)
-    save_gray("brass_rough", 0.31 + 0.05 * hair + 0.12 * smudge)
-    save_normal("brass_normal", hair * 0.35 + hair2 * 0.15, 0.6)
+    save_gray("brass_rough", 0.28 + 0.04 * hair + 0.22 * old + 0.10 * cut)
+    save_normal("brass_normal", hair * 0.26 - cut * 1.1, 0.6)
+
+
+def honed():
+    """锤打后磨光的铜片：一个个浅浅的锤坑，颜色只存深浅，调用时再染成黄铜、白铜或紫铜。"""
+    n = 1024
+    # 锤坑：每个点到最近锤心的距离，锤心大致均匀、略有错落。
+    m = 13
+    cx, cy = np.meshgrid(np.arange(m), np.arange(m))
+    pts = (np.stack([cx, cy], -1).reshape(-1, 2) + 0.5 + rng.uniform(-0.36, 0.36, (m * m, 2))) / m
+    u, v = grid(n, n)
+    near = np.full((n, n), 9.0, np.float32)
+    for px, py in pts:
+        dx, dy = np.abs(u - px), np.abs(v - py)
+        near = np.minimum(near, np.hypot(np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy)))
+    dent = np.clip(near * m, 0, 1) ** 2
+    old, cloud, cut = tarnish(n, 0.0, 1.3)
+    ridge = smooth(0.35, 0.85, dent)
+    tone = (0.92 + 0.05 * cloud) * (1 - 0.46 * old * (1 - 0.5 * ridge)) + 0.08 * cut + 0.05 * ridge
+    save_color("honed_color", np.repeat(np.clip(tone, 0, 1)[..., None], 3, 2), 91)
+    save_gray("honed_rough", 0.27 + 0.20 * old + 0.08 * cut + 0.02 * cloud)
+    save_normal("honed_normal", dent * 7.0 - cut * 0.9, 0.6)
 
 
 def bamboo():
@@ -757,22 +812,33 @@ def light():
     # 灯光照不到的地方渐渐全黑，桌面就没有边。
     pool = np.clip(smooth(0.08, 0.80, r) ** 0.75 * 255, 0, 255).astype(np.uint8)
     Image.fromarray(np.repeat(pool[..., None], 4, 2)).save(OUT / "vignette.png", optimize=True)
-    # 烟：横向是一缕烟的截面（中间淡、两边各有一条亮边），纵向从火点到消散。
-    h, w = 512, 128
+    # 烟：横向是一缕烟的截面，纵向从火点到消散。
+    # 一缕烟其实是一张卷起来的薄片，侧着看的地方叠得厚、发亮：几道细丝分分合合，越往上散得越开。
+    h, w = 1024, 256
     u, v = grid(h, w)
-    x = np.abs(u * 2 - 1)
-    core = np.exp(-(x / 0.42) ** 2) * 0.5 + 0.65 * np.exp(-((x - 0.42) / 0.16) ** 2) * smooth(0.12, 0.5, v)
-    body = core * (1 - smooth(0.80, 1.0, x))
-    along = smooth(0.0, 0.03, v) * (1 - smooth(0.35, 1.0, v)) ** 1.25
-    streak = 1 + 0.22 * noise(h, w, 2, 16, 0.9, (4, 1))
+    x = u * 2 - 1
+    open_up = smooth(0.06, 0.55, v)
+    body = 0.30 * np.exp(-(x / 0.46) ** 2)
+    for side, reach, sharp, power, turns in ((-1, 0.62, 0.050, 0.95, 1.0), (1, 0.55, 0.060, 0.80, 2.0), (-1, 0.22, 0.040, 0.50, 3.0), (1, 0.30, 0.035, 0.42, 2.0)):
+        swing = 0.09 * np.sin(2 * np.pi * (v * turns * 1.6 + reach)) + 0.05 * np.sin(2 * np.pi * (v * turns * 4.1 + sharp * 20))
+        middle = side * reach * (0.25 + 0.75 * open_up) + swing * open_up
+        d = x - middle
+        # 细丝一侧收得利落，一侧化开。
+        soft = np.where(d * side > 0, sharp * (0.8 + 1.2 * v), sharp * (2.5 + 5.0 * v))
+        body = body + power * np.exp(-(d / soft) ** 2) * (0.75 + 0.25 * np.sin(2 * np.pi * (v * turns * 2.3 + reach * 3)))
+    body *= 1 - smooth(0.72, 1.0, np.abs(x))
+    along = smooth(0.0, 0.03, v) * (1 - smooth(0.30, 1.0, v)) ** 1.35
+    # 往上走，烟被气流撕得断断续续。
+    torn = 1 + (0.18 + 0.42 * smooth(0.25, 0.9, v)) * noise(h, w, 2, 26, 0.9, (5, 1))
+    streak = np.clip(torn, 0, 1.6) * 0.85
     smoke = np.full((h, w, 4), 255, np.uint8)
     smoke[..., 3] = (np.clip(body * along * streak, 0, 1) * 255).astype(np.uint8)
     Image.fromarray(smoke).save(OUT / "smoke.png", optimize=True)
 
 
-GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze, fenqing=fenqing,
-              ru=ru, gilt=gilt, metal=metal, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
-              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel)
+GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze,
+              ru=ru, gilt=gilt, metal=metal, honed=honed, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
+              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain)
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

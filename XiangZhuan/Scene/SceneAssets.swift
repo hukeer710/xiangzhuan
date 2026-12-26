@@ -1,3 +1,4 @@
+import ImageIO
 import IncenseGeometry
 import Metal
 import RealityKit
@@ -8,6 +9,9 @@ import UIKit
 @MainActor
 final class SceneAssets {
     private var textures: [String: TextureResource] = [:]
+    /// 按形状做旧的材质，算一套要几十毫秒，留着最近用过的。
+    private var weathered: [(key: String, material: PhysicallyBasedMaterial)] = []
+    private var rasters: [String: Raster] = [:]
     let environment: EnvironmentResource?
     /// 叠加发光用的材质程序：火点的光晕只会让画面变亮，不会遮住东西。
     private let additive: UnlitMaterial.Program
@@ -15,16 +19,16 @@ final class SceneAssets {
     private static let colors = [
         "wood_color", "ash_color", "powder_color", "burnt_color",
         "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_glow",
-        "bronze_color", "fenqing_color", "ru_color", "gilt_color", "loose_color", "peacock_color",
-        "brass_color", "bamboo_color", "feather_color", "glow",
+        "bronze_color", "gilt_color", "loose_color", "peacock_color",
+        "brass_color", "honed_color", "bamboo_color", "feather_color", "glow",
         "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
-        "bronze_normal", "gilt_normal", "brass_normal", "bamboo_normal", "loose_normal", "feather_normal",
+        "bronze_normal", "gilt_normal", "brass_normal", "honed_normal", "bamboo_normal", "loose_normal", "feather_normal",
         "crane_normal", "pheasant_normal", "enamel_normal",
     ]
-    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "enamel_rough", "enamel_metal"]
+    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal"]
     private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
 
     init() async {
@@ -73,6 +77,46 @@ final class SceneAssets {
         m.specular = .init(floatLiteral: specular)
         m.textureCoordinateTransform = .init(scale: tile)
         return m
+    }
+
+    /// 按这件器物自己的形状做旧：贴图单独算，正好包住它一圈，不重复。
+    /// - Parameters:
+    ///   - key: 同一个名字只算一次。
+    ///   - tile: 底色图的名字（例如汝窑的开片），`repeats` 是它绕一圈、沿轮廓各铺几次。
+    func aged(
+        _ key: String, _ weathering: @autoclosure () -> Weathering, size: SIMD2<Int>,
+        tile: String? = nil, repeats: SIMD2<Float> = [1, 1]
+    ) -> PhysicallyBasedMaterial {
+        if let i = weathered.firstIndex(where: { $0.key == key }) {
+            let hit = weathered.remove(at: i)
+            weathered.append(hit)
+            return hit.material
+        }
+        var m = PhysicallyBasedMaterial()
+        guard let grain = raster("grain", "png") else { return m }
+        let maps = weathering().bake(width: size.x, height: size.y, grain: grain, tile: tile.flatMap { raster($0, "jpg") }, repeats: repeats)
+        func texture(_ raster: Raster, _ semantic: TextureResource.Semantic) -> MaterialParameters.Texture? {
+            guard let image = raster.image, let resource = try? TextureResource(image: image, options: .init(semantic: semantic)) else { return nil }
+            let d = MTLSamplerDescriptor()
+            (d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy) = (.linear, .linear, .linear, 8)
+            (d.sAddressMode, d.tAddressMode) = (.repeat, .clampToEdge)
+            return .init(resource, sampler: .init(d))
+        }
+        m.baseColor = .init(tint: .white, texture: texture(maps.color, .color))
+        m.roughness = .init(scale: 1, texture: texture(maps.rough, .raw))
+        if let normal = texture(maps.normal, .normal) { m.normal = .init(texture: normal) }
+        weathered.append((key, m))
+        // 一套炉瓶三事不到十件，留两套：桌上一套，收藏柜里看着一套。
+        if weathered.count > 24 { weathered.removeFirst() }
+        return m
+    }
+
+    private func raster(_ name: String, _ ext: String) -> Raster? {
+        if let known = rasters[name] { return known }
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        rasters[name] = Raster(image)
+        return rasters[name]
     }
 
     /// 羽毛：按透明贴图镂空，两面都看得见。
@@ -142,6 +186,35 @@ final class SceneAssets {
         m.writesDepth = false
         m.faceCulling = .none
         return m
+    }
+}
+
+// MARK: - 位图
+
+extension Raster {
+    /// 不做颜色转换，原样读出 8 位数值。
+    init?(_ image: CGImage) {
+        let (w, h) = (image.width, image.height)
+        var pixels = [UInt8](repeating: 255, count: w * h * 4)
+        let drawn = pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(
+                data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        self.init(width: w, height: h, pixels: pixels)
+    }
+
+    var image: CGImage? {
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )
     }
 }
 
