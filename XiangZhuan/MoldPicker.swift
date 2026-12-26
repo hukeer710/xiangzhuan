@@ -24,15 +24,20 @@ struct MoldPicker: View {
                 Text(Self.caption(mold))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
             }
             strip
         }
     }
 
-    static func caption(_ mold: CollectionItem) -> String {
-        var parts = ["\(mold.name)篆", Appearance.mold(mold).sizeText]
-        if let range = mold.minutes { parts.append("能烧 \(range.lowerBound)–\(range.upperBound) 分钟") }
-        return parts.joined(separator: " · ")
+    static func caption(_ mold: CollectionItem) -> String { "\(mold.name)篆 · \(measure(mold))" }
+
+    /// 多大、能烧多久。
+    static func measure(_ mold: CollectionItem) -> String {
+        let size = Appearance.mold(mold).sizeText
+        guard let range = mold.minutes else { return size }
+        return "\(size) · 能烧 \(range.lowerBound)–\(range.upperBound) 分钟"
     }
 
     private func step(_ symbol: String, _ label: String, to minutes: Int, isOn: Bool) -> some View {
@@ -74,6 +79,9 @@ struct MoldPicker: View {
                                     .padding(4)
                                     .overlay { Circle().stroke(.orange, lineWidth: mold == current ? 2 : 0) }
                                     .frame(height: 74)
+                                Text(mold.name)
+                                    .font(.caption)
+                                    .foregroundStyle(mold == current ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                                 Text("\(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(mold == current ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))

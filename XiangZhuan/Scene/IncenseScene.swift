@@ -60,6 +60,7 @@ final class IncenseScene {
     private var plate = Entity(), plateBase = Entity()
     private let ibl = Entity()
     private var assets: SceneAssets?
+    private var loading: Task<SceneAssets, Never>?
     private var state = SceneState()
     private var look: SceneLook?
     private var shot: Shot?
@@ -137,9 +138,17 @@ final class IncenseScene {
 
     // MARK: - 加载
 
+    /// 贴图只加载一份，收藏柜的展台也用它。
+    func loadAssets() async -> SceneAssets {
+        let task = loading ?? Task { await SceneAssets() }
+        loading = task
+        return await task.value
+    }
+
     func load() async {
         guard assets == nil else { return }
-        let assets = await SceneAssets()
+        let assets = await loadAssets()
+        guard self.assets == nil else { return }
         self.assets = assets
 
         if let environment = assets.environment {
