@@ -812,14 +812,25 @@ def light():
     # 灯光照不到的地方渐渐全黑，桌面就没有边。
     pool = np.clip(smooth(0.08, 0.80, r) ** 0.75 * 255, 0, 255).astype(np.uint8)
     Image.fromarray(np.repeat(pool[..., None], 4, 2)).save(OUT / "vignette.png", optimize=True)
-    # 烟：横向是一缕烟的截面（中间淡、两边各有一条亮边），纵向从火点到消散。
-    h, w = 512, 128
+    # 烟：横向是一缕烟的截面，纵向从火点到消散。
+    # 一缕烟其实是一张卷起来的薄片，侧着看的地方叠得厚、发亮：几道细丝分分合合，越往上散得越开。
+    h, w = 1024, 256
     u, v = grid(h, w)
-    x = np.abs(u * 2 - 1)
-    core = np.exp(-(x / 0.42) ** 2) * 0.5 + 0.65 * np.exp(-((x - 0.42) / 0.16) ** 2) * smooth(0.12, 0.5, v)
-    body = core * (1 - smooth(0.80, 1.0, x))
-    along = smooth(0.0, 0.03, v) * (1 - smooth(0.35, 1.0, v)) ** 1.25
-    streak = 1 + 0.22 * noise(h, w, 2, 16, 0.9, (4, 1))
+    x = u * 2 - 1
+    open_up = smooth(0.06, 0.55, v)
+    body = 0.30 * np.exp(-(x / 0.46) ** 2)
+    for side, reach, sharp, power, turns in ((-1, 0.62, 0.050, 0.95, 1.0), (1, 0.55, 0.060, 0.80, 2.0), (-1, 0.22, 0.040, 0.50, 3.0), (1, 0.30, 0.035, 0.42, 2.0)):
+        swing = 0.09 * np.sin(2 * np.pi * (v * turns * 1.6 + reach)) + 0.05 * np.sin(2 * np.pi * (v * turns * 4.1 + sharp * 20))
+        middle = side * reach * (0.25 + 0.75 * open_up) + swing * open_up
+        d = x - middle
+        # 细丝一侧收得利落，一侧化开。
+        soft = np.where(d * side > 0, sharp * (0.8 + 1.2 * v), sharp * (2.5 + 5.0 * v))
+        body = body + power * np.exp(-(d / soft) ** 2) * (0.75 + 0.25 * np.sin(2 * np.pi * (v * turns * 2.3 + reach * 3)))
+    body *= 1 - smooth(0.72, 1.0, np.abs(x))
+    along = smooth(0.0, 0.03, v) * (1 - smooth(0.30, 1.0, v)) ** 1.35
+    # 往上走，烟被气流撕得断断续续。
+    torn = 1 + (0.18 + 0.42 * smooth(0.25, 0.9, v)) * noise(h, w, 2, 26, 0.9, (5, 1))
+    streak = np.clip(torn, 0, 1.6) * 0.85
     smoke = np.full((h, w, 4), 255, np.uint8)
     smoke[..., 3] = (np.clip(body * along * streak, 0, 1) * 255).astype(np.uint8)
     Image.fromarray(smoke).save(OUT / "smoke.png", optimize=True)
