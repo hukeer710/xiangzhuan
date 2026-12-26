@@ -582,43 +582,28 @@ enum ToolKit {
 
     // MARK: 箸瓶、香盒
 
-    /// 瓶和盒跟炉子是一套，古人叫"炉瓶三事"。
-    private static func ware(_ style: CenserStyle, _ assets: SceneAssets) -> PhysicallyBasedMaterial {
-        switch style {
-        case .bo: return CenserModels.satin(assets, UIColor(red: 0.86, green: 0.74, blue: 0.60, alpha: 1), tile: [2, 0.6])
-        case .qiaoer: return CenserModels.bronze(assets, 0.80, 0.62, 0.50, tile: [1, 0.7])
-        case .youer: return CenserModels.satin(assets, UIColor(red: 0.62, green: 0.36, blue: 0.27, alpha: 1), tile: [2, 0.6])
-        case .li: return CenserModels.glazed(assets.plain(CenserModels.fenqing, roughness: 0.34))
-        case .ru: return CenserModels.glazed(assets.plain(CenserModels.tianqing, roughness: 0.34), gloss: 0.16)
-        case .gilt:
-            var m = assets.surface("brass", tint: UIColor(red: 1, green: 0.90, blue: 0.72, alpha: 1), metallic: 1, roughness: 0.75, tile: [3, 1])
-            m.clearcoat = 0.3
-            return m
-        }
-    }
-
     /// 箸瓶：小玉壶春的样子，瓶口刚好插得下几样工具。底面在原点。
+    /// 瓶和盒跟炉子是一套，皮色一样，古人叫"炉瓶三事"。
     static func vase(_ style: CenserStyle, assets: SceneAssets) -> Entity {
-        turned([
+        CenserModels.turned("vase", [
             [0, 0.0010], [0.0120, 0.0004], [0.0142, 0.0008], [0.0146, 0.0030], [0.0140, 0.0058], [0.0172, 0.0120], [0.0216, 0.0220],
             [0.0222, 0.0320], [0.0190, 0.0440], [0.0140, 0.0540], [0.0118, 0.0620], [0.0126, 0.0690], [0.0156, 0.0735],
             [0.0160, 0.0748], [0.0146, 0.0750], [0.0112, 0.0700], [0.0098, 0.0620], [0.0100, 0.0400],
-        ], ware(style, assets), segments: 96)
+        ], style, assets, segments: 96)
     }
 
     static let boxMouth: Float = 0.0170
 
     /// 香盒：扁圆小盒。盒身底面在原点；盖子单独一件，扣上时放在 `boxMouth` 高处。
     static func box(_ style: CenserStyle, assets: SceneAssets) -> (body: Entity, lid: Entity) {
-        let material = ware(style, assets)
-        let body = turned([
+        let body = CenserModels.turned("box", [
             [0, 0.0006], [0.0170, 0.0004], [0.0190, 0.0010], [0.0196, 0.0030], [0.0250, 0.0075], [0.0282, 0.0140], [0.0284, 0.0168],
             [0.0276, 0.0174], [0.0264, 0.0168], [0.0258, 0.0120], [0.0240, 0.0080],
-        ], material, segments: 96)
-        let lid = turned([
+        ], style, assets, segments: 96)
+        let lid = CenserModels.turned("lid", [
             [0.0262, 0.0006], [0.0284, 0.0002], [0.0286, 0.0024], [0.0268, 0.0068], [0.0210, 0.0104], [0.0120, 0.0122], [0.0046, 0.0128],
             [0.0034, 0.0140], [0.0044, 0.0162], [0.0036, 0.0184], [0, 0.0190],
-        ], material, segments: 96)
+        ], style, assets, segments: 96)
         return (body, lid)
     }
 

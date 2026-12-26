@@ -112,6 +112,13 @@ def wood():
     i = np.floor(at).astype(int) % m
     k = at - np.floor(at)
     ring = (rings[i] * (1 - k) + rings[(i + 1) % m] * k).astype(np.float32)
+    # 两块板拼的桌面：纹理在拼缝处错开，深浅差一点。
+    seams = (0.30, 0.93)
+    plank = ((v > seams[0]) & (v < seams[1])).astype(np.float32)
+    ring = np.where(plank > 0, ring, np.roll(ring[::-1], 700, 1))
+    gap = np.minimum(np.abs(v - seams[0]), np.abs(v - seams[1])) * n   # 像素；一像素 0.35 毫米
+    seam = 1 - smooth(0.6, 2.2, gap)
+    ease = 1 - smooth(1.0, 7.0, gap)                                    # 倒过的板边
     fibre = noise(n, n, 60, 1000, 0.45, (1, 30))
     pores = smooth(0.70, 1.10, noise(n, n, 120, 1000, 0.1, (1, 22)))
     broad = noise(n, n, 1, 6, 1.3, (1, 2.5))
@@ -119,9 +126,15 @@ def wood():
     col = mix(np.broadcast_to(a, (n, n, 3)), b, np.clip(0.42 + 0.60 * ring, 0, 1))
     col = col * (1 + 0.12 * fibre + 0.16 * broad)[..., None]
     col = mix(col, c, pores * 0.50)
+    col = col * (1 - 0.13 * plank)[..., None]
+    # 用旧了：细划痕顺着各个方向，大片的蜡有厚有薄。
+    scratch = smooth(1.05, 1.5, noise(n, n, 30, 700, 0.1, (1, 14))) + 0.7 * smooth(1.15, 1.6, noise(n, n, 30, 700, 0.1, (9, 1)))
+    wax = noise(n, n, 1, 9, 1.1)
+    col = col * (1 + 0.10 * scratch)[..., None]
+    col = mix(col, lin(0.05, 0.032, 0.022), np.clip(seam + 0.25 * ease, 0, 1))
     save_color("wood_color", col, 88)
-    save_normal("wood_normal", -pores * 0.9 + fibre * 0.16 - ring * 0.05, 0.55)
-    save_gray("wood_rough", 0.44 + 0.06 * fibre + 0.18 * pores + 0.05 * ring + 0.05 * broad)
+    save_normal("wood_normal", -pores * 0.9 + fibre * 0.16 - ring * 0.05 - ease * 1.6 - seam * 2.5, 0.55)
+    save_gray("wood_rough", 0.40 + 0.06 * fibre + 0.18 * pores + 0.05 * ring + 0.09 * wax + 0.10 * scratch + 0.3 * seam)
 
 
 # ---------- 香灰、香粉 ----------
@@ -141,12 +154,15 @@ def ash():
     press = smooth(0.0, 0.28, t) * (1 - smooth(0.28, 1.0, t)) - 0.5
     press *= smooth(0.10, 0.30, r) * (1 - smooth(0.90, 0.99, r))
     arcs = 0.12 * np.sin(r * 150 + 2 * mid) * smooth(0.2, 0.5, r)
-    height = fine * 0.55 + mid * 0.9 + press * 5.0 + arcs * 1.2
+    grit = noise(n, n, 300, 1000, 0.0)
+    height = fine * 0.75 + grit * 0.55 + mid * 0.9 + press * 2.6 + arcs * 0.8
     save_normal("ash_normal", height, 1.0)
     base = lin(0.785, 0.775, 0.755)
     speck = smooth(0.95, 1.3, noise(n, n, 200, 900, 0.0))
-    col = base * (1 + 0.05 * fine + 0.055 * mid + 0.018 * press)[..., None]
-    col = mix(col, lin(0.45, 0.42, 0.39), speck * 0.5)
+    # 贴着炉壁的一圈照不到光，也常留着旧灰。
+    wall = smooth(0.86, 1.0, r + 0.012 * mid)
+    col = base * ((1 + 0.06 * fine + 0.05 * grit + 0.07 * mid + 0.012 * press) * (1 - 0.42 * wall))[..., None]
+    col = mix(col, lin(0.45, 0.42, 0.39), speck * 0.6)
     save_color("ash_color", col, 90)
 
 
@@ -175,9 +191,9 @@ def powder():
     g = grains(n, 45, 110, 0.7)
     dark = smooth(0.9, 1.3, noise(n, n, 30, 90, 0.0))
     light = smooth(0.95, 1.3, noise(n, n, 40, 110, 0.0))
-    tone = 0.62 + 0.40 * g + 0.30 * light - 0.35 * dark
+    tone = 0.50 + 0.52 * g + 0.42 * light - 0.42 * dark
     save_color("powder_color", np.repeat(tone[..., None], 3, 2), 92)
-    save_normal("powder_normal", g + 0.35 * noise(n, n, 6, 30, 0.8), 2.6)
+    save_normal("powder_normal", g + 0.45 * noise(n, n, 6, 30, 0.8), 3.6)
 
     # 香篆烧成的灰：偏白、松脆，横着有细裂纹。
     g2 = grains(n, 40, 120, 0.8)
@@ -248,6 +264,16 @@ def bronze():
     save_color("bronze_color", col, 91)
     save_gray("bronze_rough", 0.36 - 0.10 * wear + 0.035 * mid + 0.03 * fine + 0.18 * pits)
     save_normal("bronze_normal", mid * 0.5 + fine * 0.10 - pits * 0.45, 0.5)
+
+
+def grain():
+    """给 `Weathering` 用的循环细节图，约 12 厘米见方。红 = 洇开的云，绿 = 细纹，蓝 = 小坑。"""
+    n = 1024
+    cloud = noise(n, n, 1, 40, 1.15) + 0.35 * noise(n, n, 20, 120, 0.7)
+    fine = 0.7 * noise(n, n, 60, 480, 0.3, (1, 5)) + 0.5 * noise(n, n, 60, 480, 0.3, (5, 1))
+    pits = smooth(0.95, 1.45, noise(n, n, 40, 200, 0.2)) * smooth(-0.1, 0.8, noise(n, n, 3, 14, 0.8))
+    img = np.stack([cloud * 0.42 + 0.5, fine * 0.40 + 0.5, pits], -1)
+    Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / "grain.png", optimize=True)
 
 
 def crackle(h, w, cells, seed):
@@ -772,7 +798,7 @@ def light():
 
 GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze, fenqing=fenqing,
               ru=ru, gilt=gilt, metal=metal, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
-              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel)
+              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain)
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
