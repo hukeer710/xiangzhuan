@@ -23,7 +23,8 @@ enum MoldModel {
         let plate = circle(radius).subtracting(slot.normalized(using: .winding), using: .winding)
 
         var material = switch pattern.metal {
-        case .brass: assets.surface("brass", metallic: 1, tile: [9, 9])
+        // 板面平，太光滑就只照出头顶的暗处；磨毛一点才亮，浅色的香粉落上去才看得清。
+        case .brass: assets.surface("brass", metallic: 1, roughness: 1.5, tile: [9, 9])
         // 白铜没有黄铜的颜色，只有灰白的亮。
         case .silver: assets.surface("brass", tint: ToolKit.silverTint, usesColorMap: false, metallic: 1, roughness: 0.95, tile: [9, 9])
         case .black: assets.surface("brass", tint: UIColor(red: 0.185, green: 0.172, blue: 0.178, alpha: 1), usesColorMap: false, metallic: 1, roughness: 0.95, tile: [9, 9])

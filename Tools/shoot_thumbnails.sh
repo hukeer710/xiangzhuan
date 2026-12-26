@@ -36,12 +36,19 @@ from PIL import Image
 tmp, out = sys.argv[1:]
 # 每一类：中心 x、中心 y、边长，都按屏幕宽度的比例算。
 crops = dict(censer=(0.5, 0.89, 0.98), incense=(0.5, 0.835, 0.34), turntable=(0.5, 1.03, 0.96))
+failed = []
 for shot in Path(tmp).glob("*.png"):
     cx, cy, size = crops.get(shot.name.split(".")[0], (0.5, 0.955, 0.70))
     im = Image.open(shot).convert("RGB")
     w = im.width
     box = [int(v * w) for v in (cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2)]
-    im.crop(box).resize((256, 256), Image.LANCZOS).save(f"{out}/thumb_{shot.stem}.jpg", quality=90)
+    # 模拟器太慢，场景还没亮就截了图：不要覆盖好的那张。
+    if max(hi for _, hi in im.crop(box).getextrema()) < 60:
+        failed.append(shot.stem)
+        continue
+    im.crop(box).resize((512, 512), Image.LANCZOS).save(f"{out}/thumb_{shot.stem}.jpg", quality=86)
+if failed:
+    sys.exit("这几张是黑的，请单独重拍：" + " ".join(sorted(failed)))
 PY
 rm -rf "$TMP"
 echo "已拍好"
