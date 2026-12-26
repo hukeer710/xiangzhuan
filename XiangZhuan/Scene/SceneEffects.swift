@@ -12,6 +12,8 @@ final class SmokeRibbon {
     let entity = Entity()
     /// 停止放烟后，已经升起的烟会继续飘完。
     var isEmitting = false
+    /// 还看得见烟。
+    var isVisible: Bool { isEmitting || !puffs.isEmpty }
 
     private struct Puff {
         var position: SIMD3<Float>
@@ -69,6 +71,13 @@ final class SmokeRibbon {
     ///   - source: 火点的位置。
     ///   - eye: 镜头位置，带子要正对着它。
     func step(_ dt: Float, source: SIMD3<Float>, eye: SIMD3<Float>) {
+        // 烟的动作总按每秒 60 步算，画得慢时形状也一样。
+        let steps = max(Int((dt * 60).rounded()), 1)
+        for _ in 0..<steps { advance(dt / Float(steps), source: source) }
+        draw(source: source, eye: eye)
+    }
+
+    private func advance(_ dt: Float, source: SIMD3<Float>) {
         clock += dt
         for i in puffs.indices {
             puffs[i].age += dt
@@ -95,7 +104,6 @@ final class SmokeRibbon {
             puffs.insert(Puff(position: source, age: 0), at: 0)
             if puffs.count > capacity - 1 { puffs.removeLast() }
         }
-        draw(source: source, eye: eye)
     }
 
     /// 空气有黏滞：火头一动，烟柱会被扯弯，但弯处很快就拉圆了，不会留着硬角。
