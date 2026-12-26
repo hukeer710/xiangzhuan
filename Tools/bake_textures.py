@@ -298,19 +298,6 @@ def crackle(h, w, cells, seed):
     return d2 - d1
 
 
-def fenqing():
-    """龙泉粉青釉：像玉一样匀净，只有极淡的深浅和几处釉泡。绕炉一圈重复两次。"""
-    u, v = grid(H, W)
-    st = (1.0, 0.25)
-    cloud = noise(H, W, 1, 10, 1.4, st)
-    speck = smooth(1.0, 1.4, noise(H, W, 60, 250, 0.1, st))
-    pale, jade, deep = lin(0.69, 0.80, 0.72), lin(0.56, 0.71, 0.625), lin(0.43, 0.59, 0.515)
-    col = mix(np.broadcast_to(jade, (H, W, 3)), pale, np.clip(0.30 + 0.45 * cloud, 0, 1))
-    # 靠下的地方釉积得厚，颜色深一点。
-    col = mix(col, deep, 0.45 * (1 - smooth(0.05, 0.55, v)))
-    col = mix(col, lin(0.75, 0.83, 0.76), speck * 0.25)
-    save_color("fenqing_color", col, 92)
-
 
 def ru():
     """汝窑天青釉：蓝里带一点灰，满是蝉翼一样的细开片。绕炉一圈重复三次。"""
@@ -796,7 +783,7 @@ def light():
     Image.fromarray(smoke).save(OUT / "smoke.png", optimize=True)
 
 
-GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze, fenqing=fenqing,
+GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze,
               ru=ru, gilt=gilt, metal=metal, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
               crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain)
 

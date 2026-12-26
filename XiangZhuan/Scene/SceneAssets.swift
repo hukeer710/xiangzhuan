@@ -19,7 +19,7 @@ final class SceneAssets {
     private static let colors = [
         "wood_color", "ash_color", "powder_color", "burnt_color",
         "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_glow",
-        "bronze_color", "fenqing_color", "ru_color", "gilt_color", "loose_color", "peacock_color",
+        "bronze_color", "gilt_color", "loose_color", "peacock_color",
         "brass_color", "bamboo_color", "feather_color", "glow",
         "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
     ]
