@@ -48,7 +48,7 @@ extension SceneState {
 ///
 /// 贴图加载完（`load()`）之前就可以调用 `apply(_:)`，状态会先记下来，加载完再显示。
 @MainActor
-final class IncenseScene {
+final class IncenseScene: RenderedStage {
     /// 案上的灰、粉和手。由外面传进来，和 `FocusModel` 用的是同一份。
     let table: RitualTable
     let root = Entity()
@@ -62,6 +62,8 @@ final class IncenseScene {
     private var assets: SceneAssets?
     private var loading: Task<SceneAssets, Never>?
     private var state = SceneState()
+    /// 界面要的样子。等到下一帧开头才换上，不在画到一半时动场景。
+    private var wanted = SceneState()
     private var look: SceneLook?
     private var shot: Shot?
 
@@ -104,6 +106,25 @@ final class IncenseScene {
     private var clock: Float = 0
     private var seenTaps = 0
     private var sinceTap: Float = 10
+    /// 上次有变化以后过了多久。镜头、工具要一两秒才停稳。
+    private var sinceChange: Float = 0
+    /// 画面有变化、需要重画时调用。
+    var onChange: () -> Void = {}
+
+    /// 只有打香篆、转盘子、换东西时才要画得快；香静静烧着时慢一半，不动时不画，手机才不会发热。
+    var pace: RenderPace {
+        if wanted.step != nil || sinceChange < 3 || table.turntable.isGliding { return .lively }
+        if wanted.isBurning || smoke.contains(where: \.isVisible) { return .calm }
+        return .still
+    }
+
+    func resized(aspect: Float) {}
+
+    /// 手碰到了，或者样子变了。
+    func wake() {
+        sinceChange = 0
+        onChange()
+    }
 
     private enum Size {
         /// 火线过渡段的长度，对应 ember 贴图的横向。
@@ -161,15 +182,20 @@ final class IncenseScene {
         bench.build(assets)
         buildAsh(assets)
         buildEmber(assets)
+        state = wanted
         refresh(animated: false)
+        wake()
     }
 
     // MARK: - 状态
 
     func apply(_ new: SceneState) {
-        guard new != state || look == nil else { return }
-        state = new
-        refresh(animated: true)
+        guard new != wanted else { return }
+        // 烧着时进度每秒都在变，那不算有动静。
+        var same = new
+        same.burnProgress = wanted.burnProgress
+        if same != wanted || !new.isBurning { wake() }
+        wanted = new
     }
 
     private func refresh(animated: Bool) {
@@ -334,6 +360,7 @@ final class IncenseScene {
         censer.removeFromParent()
         censer = model
         place(censer)
+        wake()
     }
 
     // MARK: - 香灰
@@ -490,9 +517,14 @@ final class IncenseScene {
     /// 每帧调用：火线缓缓前移、火光跳动、烟上升。
     func step(_ dt: Float) {
         guard let assets else { return }
+        if wanted != state {
+            state = wanted
+            refresh(animated: true)
+        }
         let dt = min(dt, 0.1)
         clock += dt
         sinceTap += dt
+        sinceChange += dt
         table.frame(dt)
         if table.taps != seenTaps { seenTaps = table.taps; sinceTap = 0 }
         syncFields(dt, assets)

@@ -24,7 +24,6 @@ struct IncenseSceneView: View {
     var controls = EdgeInsets()
     var onTouch: ((RitualTouch) -> Void)?
 
-    @State private var updates: EventSubscription?
     @State private var isReady = false
     @State private var size = CGSize.zero
     /// 正在拨转盘的手指上次在哪里。
@@ -36,21 +35,14 @@ struct IncenseSceneView: View {
     private static let tipOffset: CGFloat = 44
 
     var body: some View {
-        RealityView { content in
-            content.camera = .virtual
+        SceneCanvas(scene: scene, state: state)
+        .task {
             await scene.load()
-            content.add(scene.root)
-            content.add(scene.camera)
             // 如果 App 里放了正式的香炉模型（Censer.usdz），就换上它。
             if let censer = try? await Entity(named: "Censer") {
                 scene.replaceCenser(with: censer)
             }
-            updates = content.subscribe(to: SceneEvents.Update.self) { event in
-                scene.step(Float(event.deltaTime))
-            }
             withAnimation(.easeOut(duration: 0.8)) { isReady = true }
-        } update: { _ in
-            scene.apply(state)
         }
         // 桌面尽头以外是黑的。
         .background(.black)
@@ -86,10 +78,11 @@ struct IncenseSceneView: View {
                 guard !isRitualDrag else { return }
                 let point = scene.deskPoint(at: value.location, in: size)
                 if let last = spinPoint { scene.table.dragTurntable(from: last, to: point) } else { scene.table.grabTurntable() }
+                scene.wake()
                 spinPoint = point
             }
             .onEnded { value in
-                if spinPoint != nil { scene.table.releaseTurntable() }
+                if spinPoint != nil { scene.table.releaseTurntable(); scene.wake() }
                 spinPoint = nil
                 isRitualDrag = false
                 onTouch?(touch(.ended, value))
@@ -101,4 +94,12 @@ struct IncenseSceneView: View {
         return RitualTouch(phase: phase, tip: scene.deskPoint(at: raised, in: size), finger: scene.deskPoint(at: value.location, in: size),
                            translation: value.translation, time: value.time)
     }
+}
+
+private struct SceneCanvas: UIViewRepresentable {
+    let scene: IncenseScene
+    var state: SceneState
+
+    func makeUIView(context: Context) -> RenderView { RenderView(stage: scene, isOpaque: true) }
+    func updateUIView(_ view: RenderView, context: Context) { scene.apply(state) }
 }

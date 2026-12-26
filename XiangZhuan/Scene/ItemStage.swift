@@ -6,7 +6,7 @@ import UIKit
 
 /// 收藏柜里的小展台：一次摆一件收藏品，用的就是桌上那个模型，可以转着看。
 @MainActor
-final class ItemStage {
+final class ItemStage: RenderedStage {
     let root = Entity()
     let camera = PerspectiveCamera()
 
@@ -25,11 +25,12 @@ final class ItemStage {
     var reducesMotion = false
     /// 画面有变化、需要重画时调用。
     var onChange: () -> Void = {}
-    /// 还在自己动，要接着画下一帧。
-    var isSettling: Bool { settling != 0 }
+    /// 转到位就不用再画了。
+    var pace: RenderPace { settling != 0 ? .lively : .still }
 
     /// 展台的宽高比。
-    var aspect: Float = 1.6 { didSet { if aspect != oldValue { fit() } } }
+    private var aspect: Float = 1.6 { didSet { if aspect != oldValue { fit() } } }
+    func resized(aspect: Float) { self.aspect = aspect }
 
     private static let distance: Float = 1
     private static let fieldOfView: Float = 24
@@ -250,97 +251,11 @@ private struct StageCanvas: UIViewRepresentable {
     var loadout: Loadout
     var reducesMotion: Bool
 
-    func makeUIView(context: Context) -> StageRenderView { StageRenderView(stage: stage) }
+    // 底是透明的，露出后面那层暖光。
+    func makeUIView(context: Context) -> RenderView { RenderView(stage: stage, isOpaque: false) }
 
-    func updateUIView(_ view: StageRenderView, context: Context) {
+    func updateUIView(_ view: RenderView, context: Context) {
         stage.reducesMotion = reducesMotion
         stage.show(item, loadout: loadout)
-    }
-}
-
-/// 自己用 RealityRenderer 把展台画到一层上，画面不变就不画。
-///
-/// 不用 RealityView：桌面已经占了一个，两个同时在时，后开的那个画面不刷新。
-/// 先把桌面撤掉也不可靠，系统有时会留着它继续画。
-final class StageRenderView: UIView {
-    override class var layerClass: AnyClass { CAMetalLayer.self }
-
-    private let stage: ItemStage
-    private let renderer: RealityRenderer?
-    private var link: CADisplayLink?
-    private var lastTime: CFTimeInterval?
-    /// 停下来之后再多画几帧：新模型的贴图要晚一两帧才到显卡上。
-    private var framesLeft = 0
-
-    private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
-
-    init(stage: ItemStage) {
-        self.stage = stage
-        renderer = try? RealityRenderer()
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        backgroundColor = .clear
-        metalLayer.device = MTLCreateSystemDefaultDevice()
-        metalLayer.pixelFormat = .bgra8Unorm_srgb
-        metalLayer.isOpaque = false
-        renderer?.entities.append(contentsOf: [stage.root, stage.camera])
-        renderer?.activeCamera = stage.camera
-        // 底是透明的，露出后面那层暖光。
-        renderer?.cameraSettings.colorBackground = .color(CGColor(red: 0, green: 0, blue: 0, alpha: 0))
-        renderer?.cameraSettings.antialiasing = .multisample4X
-        stage.onChange = { [weak self] in self?.setNeedsFrames() }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let scale = traitCollection.displayScale
-        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
-        guard size.width > 0, size.height > 0, size != metalLayer.drawableSize else { return }
-        metalLayer.contentsScale = scale
-        metalLayer.drawableSize = size
-        stage.aspect = Float(size.width / size.height)
-        setNeedsFrames()
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        // CADisplayLink 会抓住这个视图不放，离开屏幕时一定要停掉。
-        link?.invalidate()
-        link = nil
-        guard window != nil else { return }
-        link = CADisplayLink(target: self, selector: #selector(draw(link:)))
-        link?.add(to: .main, forMode: .common)
-        setNeedsFrames()
-    }
-
-    private func setNeedsFrames() {
-        framesLeft = 12
-        link?.isPaused = false
-    }
-
-    @objc private func draw(link: CADisplayLink) {
-        let dt = lastTime.map { link.timestamp - $0 } ?? link.duration
-        lastTime = link.timestamp
-        stage.step(Float(dt))
-        render(dt)
-        framesLeft -= 1
-        if framesLeft <= 0, !stage.isSettling {
-            link.isPaused = true
-            lastTime = nil
-        }
-    }
-
-    private func render(_ dt: TimeInterval) {
-        guard let renderer, metalLayer.drawableSize.width > 0, let drawable = metalLayer.nextDrawable() else { return }
-        nonisolated(unsafe) let frame = drawable
-        do {
-            let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
-            try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, onComplete: { _ in frame.present() })
-        } catch {
-            assertionFailure("展台画不出来：\(error)")
-        }
     }
 }

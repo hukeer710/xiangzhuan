@@ -1,0 +1,143 @@
+import RealityKit
+import UIKit
+
+/// 画面需要多快地重画。
+enum RenderPace {
+    /// 手在动、东西在动。
+    case lively
+    /// 香静静地烧：只有烟在飘，火光在跳。
+    case calm
+    /// 什么都没动，不用画。
+    case still
+
+    var framesPerSecond: Float {
+        switch self {
+        case .lively: 60
+        case .calm, .still: 30
+        }
+    }
+}
+
+/// 能放进 `RenderView` 的场景。
+@MainActor
+protocol RenderedStage: AnyObject {
+    var root: Entity { get }
+    var camera: PerspectiveCamera { get }
+    var pace: RenderPace { get }
+    /// 停着不画的时候，画面又有了变化，要叫醒它。
+    var onChange: () -> Void { get set }
+    /// 每帧画之前调用。
+    func step(_ dt: Float)
+    /// 画面的宽高比变了。
+    func resized(aspect: Float)
+}
+
+/// 自己用 RealityRenderer 把场景画到一层上，自己决定多久画一次。
+///
+/// 不用 RealityView：它不管画面变不变，每秒都画 60 次，烧一炉香手机会发热；
+/// 而且两个 RealityView 同时在时，后开的那个画面不刷新。
+final class RenderView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    private let stage: any RenderedStage
+    private let renderer: RealityRenderer?
+    private var link: CADisplayLink?
+    private var lastTime: CFTimeInterval?
+    private var pace = RenderPace.lively
+    /// 停下来之后再多画几帧：新模型的贴图要晚一两帧才到显卡上。
+    private var framesLeft = 0
+    /// 上一帧的指令还没编完。这时不能动场景：渲染在另一条线程上，正读着的网格被改掉会崩溃。
+    private var isDrawing = false
+
+    private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+
+    init(stage: any RenderedStage, isOpaque: Bool) {
+        self.stage = stage
+        renderer = try? RealityRenderer()
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        self.isOpaque = isOpaque
+        backgroundColor = isOpaque ? .black : .clear
+        metalLayer.device = MTLCreateSystemDefaultDevice()
+        metalLayer.pixelFormat = .bgra8Unorm_srgb
+        // RealityRenderer 给出的颜色是 P3 的，不标明就会按 sRGB 显示，铜和木头会偏灰。
+        metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
+        metalLayer.isOpaque = isOpaque
+        renderer?.entities.append(contentsOf: [stage.root, stage.camera])
+        renderer?.activeCamera = stage.camera
+        renderer?.cameraSettings.colorBackground = .color(CGColor(red: 0, green: 0, blue: 0, alpha: isOpaque ? 1 : 0))
+        renderer?.cameraSettings.antialiasing = .multisample4X
+        stage.onChange = { [weak self] in self?.setNeedsFrames() }
+        // 从后台回来，原来的画面可能已经不在了。
+        NotificationCenter.default.addObserver(self, selector: #selector(setNeedsFrames), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = traitCollection.displayScale
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        guard size.width > 0, size.height > 0, size != metalLayer.drawableSize else { return }
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = size
+        stage.resized(aspect: Float(size.width / size.height))
+        setNeedsFrames()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // CADisplayLink 会抓住这个视图不放，离开屏幕时一定要停掉。
+        link?.invalidate()
+        link = nil
+        guard window != nil else { return }
+        link = CADisplayLink(target: self, selector: #selector(draw(link:)))
+        setPace(.lively)
+        link?.add(to: .main, forMode: .common)
+        setNeedsFrames()
+    }
+
+    @objc private func setNeedsFrames() {
+        framesLeft = 12
+        link?.isPaused = false
+    }
+
+    private func setPace(_ new: RenderPace) {
+        pace = new
+        let rate = new.framesPerSecond
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+    }
+
+    @objc private func draw(link: CADisplayLink) {
+        guard !isDrawing else { return }
+        let dt = lastTime.map { link.timestamp - $0 } ?? link.duration
+        lastTime = link.timestamp
+        stage.step(Float(dt))
+        render(dt)
+        let wanted = stage.pace
+        if wanted != pace { setPace(wanted) }
+        guard wanted == .still else { framesLeft = 12; return }
+        framesLeft -= 1
+        if framesLeft <= 0 {
+            link.isPaused = true
+            lastTime = nil
+        }
+    }
+
+    private func render(_ dt: TimeInterval) {
+        guard let renderer, metalLayer.drawableSize.width > 0, let drawable = metalLayer.nextDrawable() else { return }
+        nonisolated(unsafe) let frame = drawable
+        isDrawing = true
+        do {
+            let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
+            // 指令交给显卡了，渲染线程就不再读场景，可以准备下一帧；不用等显卡画完，否则打香篆时会掉帧。
+            try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, whenScheduled: { [weak self] _ in
+                DispatchQueue.main.async { self?.isDrawing = false }
+            }, onComplete: { _ in frame.present() })
+        } catch {
+            isDrawing = false
+            assertionFailure("场景画不出来：\(error)")
+        }
+    }
+}

@@ -66,6 +66,9 @@ public struct Turntable: Sendable {
 
     public var isFacingFront: Bool { abs(angle - (angle / (2 * .pi)).rounded() * 2 * .pi) < 0.0005 }
 
+    /// 松手后还在自己滑，或者正转回正面。
+    public var isGliding: Bool { !isHeld && (isHoming || speed != 0) }
+
     // MARK: 每帧
 
     /// 往前走一帧，返回这一帧转了多少。
