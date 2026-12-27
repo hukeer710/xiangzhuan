@@ -80,11 +80,12 @@ enum MoldModel {
     }
 
     /// - Parameter crown: 平面微微鼓起的程度。平得像玻璃的铜片只反一种光，稍微鼓一点才有明暗过渡。
-    static func extrude(_ path: Path, depth: Float, chamfer: Float, crown: Float = 0, _ material: PhysicallyBasedMaterial) -> Entity {
+    /// - Parameter edges: 哪几面的边要磨圆。`.front` 是朝上的那面。
+    static func extrude(_ path: Path, depth: Float, chamfer: Float, edges: MeshResource.ShapeExtrusionOptions.ChamferMode = .both, crown: Float = 0, _ material: PhysicallyBasedMaterial) -> Entity {
         var options = MeshResource.ShapeExtrusionOptions()
         options.extrusionMethod = .linear(depth: depth * 1000)
         options.chamferRadius = chamfer * 1000
-        options.chamferMode = .both
+        options.chamferMode = edges
         // 轮廓已经全部化成短直线。
         options.boundaryResolution = .uniformSegmentsPerSpan(segmentCount: 1)
         guard let mesh = try? MeshResource(extruding: path, extrusionOptions: options), let flat = planarUV(mesh, crown: crown) else { return Entity() }
@@ -106,7 +107,8 @@ enum MoldModel {
             var model = model
             model.parts = MeshPartCollection(model.parts.map { part in
                 var part = part
-                let normals = part.normals.map { Array($0) }
+                let normals = outward(part)
+                if let normals { part.normals = MeshBuffers.Normals(normals) }
                 part.textureCoordinates = MeshBuffers.TextureCoordinates(part.positions.enumerated().map { i, p in
                     // 竖直的面加上高度，免得拉成条纹。
                     let steep = normals.map { 1 - abs($0[i].z) } ?? 0
@@ -125,6 +127,21 @@ enum MoldModel {
             return model
         })
         return try? MeshResource.generate(from: contents)
+    }
+
+    /// 挤出来的底面，三角形朝外、法线却朝里，照着灯也是黑的。把和三角形相反的法线翻过来。
+    private static func outward(_ part: MeshResource.Part) -> [SIMD3<Float>]? {
+        guard var normals = part.normals.map({ Array($0) }) else { return nil }
+        guard let corners = part.triangleIndices.map({ Array($0) }) else { return normals }
+        let points = Array(part.positions)
+        var isInward = [Bool](repeating: false, count: normals.count)
+        for i in stride(from: 0, to: corners.count - 2, by: 3) {
+            let (a, b, c) = (Int(corners[i]), Int(corners[i + 1]), Int(corners[i + 2]))
+            let face = simd_cross(points[b] - points[a], points[c] - points[a])
+            for k in [a, b, c] where simd_dot(face, normals[k]) < -0.5 * simd_length(face) { isInward[k] = true }
+        }
+        for i in normals.indices where isInward[i] { normals[i] = -normals[i] }
+        return normals
     }
 }
 

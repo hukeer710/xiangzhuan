@@ -1,0 +1,259 @@
+import IncenseGeometry
+import RealityKit
+import SwiftUI
+import UIKit
+
+/// 点开一枚印章：它立在纸上，可以转着看、翻过来看印面，按下去盖一个印。
+@MainActor
+final class ChopStage: RenderedStage {
+    let root = Entity()
+    let camera = PerspectiveCamera()
+    var onChange: () -> Void = {}
+    var reducesMotion = false
+    /// 印面碰到纸的那一刻。
+    var onContact: () -> Void = {}
+    /// 印面翻过来（true）或放回去（false）。
+    var onTurnOver: (Bool) -> Void = { _ in }
+
+    /// 印章放大多少倍。太小的东西影子会糊。
+    private var zoom: Float { shown?.design.form == .boulder ? 6 : 7 }
+    /// 印文盖在哪里，印章平时站在哪里。
+    private static let mark = SIMD3<Float>(0.118, 0.0008, 0.115)
+    private static let home = SIMD3<Float>(-0.108, 0.001, -0.045)
+    /// 翻过来看印面时停在哪里。
+    private static let held = SIMD3<Float>(-0.03, 0.24, 0.02)
+    private static let elevation: Float = 34 * .pi / 180
+
+    private let ibl = Entity()
+    private let holder = Entity()
+    private let print = ModelEntity()
+    private let lamp = Entity()
+    private var assets: SceneAssets?
+    private var built: [String: Entity] = [:]
+    private var shown: (design: ChopDesign, grade: ChopGrade)?
+
+    /// 绕竖轴转了多少。
+    private var yaw: Float = -0.52
+    /// 0 = 立着，1 = 印面朝着人。
+    private var tip: Float = 0
+    private var wantedTip: Float = 0 {
+        didSet { if (wantedTip > 0.5) != (oldValue > 0.5) { onTurnOver(wantedTip > 0.5) } }
+    }
+    /// 印面朝人时，左右拖让它微微偏一点，看得出刻了多深。
+    private var sway: Float = 0
+    /// 盖印走到第几秒。
+    private var stamping: Float?
+    private var hasTouchedPaper = false
+    private var isMoving: Bool { stamping != nil || abs(wantedTip - tip) > 0.0005 }
+
+    var pace: RenderPace { isMoving ? .lively : .still }
+    func resized(aspect: Float) {
+        // 画面窄的时候站远一点，左右不出画。
+        let half: Float = 0.262, tall: Float = 0.25
+        let distance = max(tall, half / aspect) / tan(camera.camera.fieldOfViewInDegrees * .pi / 360)
+        let target = SIMD3<Float>(0, 0.078, 0.015)
+        camera.look(at: target, from: target + [0, sin(Self.elevation), cos(Self.elevation)] * distance, relativeTo: nil)
+        onChange()
+    }
+
+    init() {
+        camera.camera.fieldOfViewOrientation = .vertical
+        camera.camera.fieldOfViewInDegrees = 22
+        camera.camera.near = 0.05
+        root.addChild(holder)
+        print.position = Self.mark
+        root.addChild(print)
+        resized(aspect: 1)
+    }
+
+    func setUp(_ assets: SceneAssets) {
+        guard self.assets == nil else { return }
+        self.assets = assets
+        if let environment = assets.environment {
+            ibl.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.2))
+        }
+        root.addChild(ibl)
+        // 一张大过画面的宣纸，四周暗下去。
+        var paper = assets.surface("xuan", roughness: 1, tile: [2.4, 2.4], specular: 0.15)
+        paper.baseColor.tint = UIColor(white: 0.80, alpha: 1)
+        let sheet = ModelEntity(mesh: .generatePlane(width: 3, depth: 3), materials: [paper])
+        root.addChild(sheet)
+        let dusk = ModelEntity(mesh: .generatePlane(width: 2.9, depth: 2.9), materials: [assets.overlay("vignette", tint: UIColor(red: 0.05, green: 0.035, blue: 0.025, alpha: 1), opacity: 1)])
+        dusk.position = [0, 0.0003, 0.03]
+        root.addChild(dusk)
+        for entity in [sheet, print] { Studio.receiveEnvironment(entity, from: ibl) }
+
+        var light = SpotLightComponent(color: UIColor(red: 1, green: 0.89, blue: 0.76, alpha: 1), intensity: 7600, innerAngleInDegrees: 14, outerAngleInDegrees: 38, attenuationRadius: 5)
+        light.attenuationFalloffExponent = 2
+        lamp.components.set(light)
+        lamp.components.set(SpotLightComponent.Shadow())
+        root.addChild(lamp)
+        if let shown { place(shown.design, shown.grade) }
+    }
+
+    func show(_ design: ChopDesign, _ grade: ChopGrade) {
+        if let shown, shown.design.id == design.id, shown.grade == grade { return }
+        if shown?.design.id != design.id { (yaw, tip, wantedTip, sway) = (-0.52, 0, 0, 0) }
+        stamping = nil
+        shown = (design, grade)
+        place(design, grade)
+    }
+
+    private func place(_ design: ChopDesign, _ grade: ChopGrade) {
+        guard let assets else { return }
+        let key = "\(design.id)/\(grade.rawValue)"
+        let chop = built[key] ?? ChopModel.make(design, grade, assets: assets)
+        built[key] = chop
+        for old in Array(holder.children) { old.removeFromParent() }
+        holder.addChild(chop)
+        Studio.receiveEnvironment(chop, from: ibl)
+
+        let size = ChopCarving.size(design.form)
+        let side = Float(max(size.width, size.height) * ChopCarving.margin) / 1000 * zoom
+        if let image = ChopCarving.impression(design.form, design.face(grade)),
+           let mask = try? TextureResource(image: image, options: .init(semantic: .raw)) {
+            print.model = ModelComponent(mesh: .generatePlane(width: side, depth: side), materials: [assets.stain(UIColor(red: 0.70, green: 0.16, blue: 0.11, alpha: 1), mask: mask)])
+        }
+        pose()
+    }
+
+    // MARK: - 手
+
+    /// 手指拖了多远（屏幕点数）：左右转，往上推就翻过来看印面。
+    func drag(_ delta: CGSize) {
+        guard stamping == nil else { return }
+        if tip > 0.5 { sway = min(max(sway + Float(delta.width) * 0.006, -0.7), 0.7) } else { yaw += Float(delta.width) * 0.011 }
+        tip = min(max(tip - Float(delta.height) * 0.006, 0), 1)
+        wantedTip = tip
+        pose()
+    }
+
+    /// 松手后，翻到一半的继续翻完或放回去。
+    func release() {
+        guard stamping == nil else { return }
+        wantedTip = tip > 0.5 ? 1 : 0
+        if reducesMotion { tip = wantedTip }
+        pose()
+    }
+
+    var isFaceUp: Bool { wantedTip > 0.5 }
+    func turnOver(_ up: Bool) {
+        wantedTip = up ? 1 : 0
+        if reducesMotion { tip = wantedTip }
+        pose()
+    }
+
+    /// 盖一个印：拿起来，压下去，再放回原处。
+    func stamp() {
+        guard stamping == nil, shown != nil else { return }
+        wantedTip = 0
+        hasTouchedPaper = false
+        stamping = 0
+        // 先把上一个印拿掉，好看清这一个是怎么盖出来的。
+        print.isEnabled = false
+        onChange()
+    }
+
+    // MARK: - 每一帧
+
+    func step(_ dt: Float) {
+        guard isMoving else { return }
+        let dt = min(dt, 0.05)
+        tip += (wantedTip - tip) * (1 - exp(-dt * 9))
+        if abs(wantedTip - tip) <= 0.0005 { tip = wantedTip }
+        if let t = stamping {
+            let next = t + dt
+            stamping = next < Self.stampLength ? next : nil
+            if next >= Self.contact, !hasTouchedPaper {
+                hasTouchedPaper = true
+                print.isEnabled = true
+                onContact()
+            }
+        }
+        pose()
+    }
+
+    private static let contact: Float = 0.62, stampLength: Float = 1.75
+
+    private func pose() {
+        let ease = { (a: Float, b: Float, t: Float) in simd_smoothstep(a, b, t) }
+        var place = Self.home, turn = yaw
+        if let t = stamping {
+            // 过去、压住、抬起来、回来。
+            let over = ease(0, 0.42, t) - ease(1.12, 1.65, t)
+            let up = ease(0, 0.26, t) * (1 - ease(0.40, Self.contact, t)) + ease(0.95, 1.2, t) * (1 - ease(1.45, 1.72, t))
+            place = simd_mix(Self.home, Self.mark, SIMD3(repeating: over))
+            place.y = 0.001 + up * 0.11
+            // 盖的时候要摆正。
+            let straight = (yaw / (2 * .pi)).rounded() * 2 * .pi
+            turn = yaw + (straight - yaw) * over
+        }
+        let lift = simd_smoothstep(0, 0.7, tip)
+        place = simd_mix(place, Self.held, SIMD3(repeating: lift))
+        // 印面从朝下转到正对镜头。
+        let up = simd_quatf(angle: -tip * (.pi / 2 + Self.elevation), axis: [1, 0, 0])
+        // 翻的时候顺手转半圈，字才是正的（左右相反，和真的印章一样）。
+        let upright = ((yaw / .pi - 1) / 2).rounded() * 2 * .pi + .pi
+        let side = simd_quatf(angle: sway * tip, axis: [0, 1, 0])
+        holder.orientation = side * up * simd_quatf(angle: turn + (upright - turn) * tip, axis: [0, 1, 0])
+        // 翻过来看印面时，灯跟着移到镜头这边，不然印面背着光。
+        lamp.look(at: simd_mix([0, 0.05, 0], [0, 0.12, 0.03], SIMD3(repeating: tip)),
+                  from: simd_mix([-0.80, 0.86, 0.46], [-0.62, 0.70, 0.92], SIMD3(repeating: tip)), relativeTo: nil)
+        holder.scale = SIMD3(repeating: zoom)
+        holder.position = place
+        onChange()
+    }
+}
+
+/// 展台的画面。拖动转着看，按住不放就盖印。
+struct ChopStageView: View {
+    var design: ChopDesign
+    var grade: ChopGrade
+    let stage: ChopStage
+    let scene: IncenseScene
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isReady = false
+    @State private var last: CGSize?
+
+    var body: some View {
+        ChopCanvas(stage: stage, design: design, grade: grade, reducesMotion: reduceMotion)
+            .task {
+                stage.setUp(await scene.loadAssets())
+                withAnimation(.easeOut(duration: 0.3)) { isReady = true }
+            }
+            .opacity(isReady ? 1 : 0)
+            .overlay { if !isReady { ProgressView() } }
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 8) { stage.stamp() }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        let from = last ?? value.translation
+                        stage.drag(CGSize(width: value.translation.width - from.width, height: value.translation.height - from.height))
+                        last = value.translation
+                    }
+                    .onEnded { _ in
+                        last = nil
+                        stage.release()
+                    }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(design.face(grade).name)，\(grade.name)")
+            .accessibilityAddTraits(.isImage)
+    }
+}
+
+private struct ChopCanvas: UIViewRepresentable {
+    let stage: ChopStage
+    var design: ChopDesign
+    var grade: ChopGrade
+    var reducesMotion: Bool
+
+    func makeUIView(context: Context) -> RenderView { RenderView(stage: stage, isOpaque: true) }
+
+    func updateUIView(_ view: RenderView, context: Context) {
+        stage.reducesMotion = reducesMotion
+        stage.show(design, grade)
+    }
+}

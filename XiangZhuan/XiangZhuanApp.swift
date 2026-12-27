@@ -16,10 +16,18 @@ struct XiangZhuanApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            content
                 .environment(focus)
                 .preferredColorScheme(.dark)
         }
         .modelContainer(container)
+    }
+
+    @ViewBuilder private var content: some View {
+        #if DEBUG
+        if ChopSamples.request != nil { ChopSamples(scene: focus.scene) } else { ContentView() }
+        #else
+        ContentView()
+        #endif
     }
 }

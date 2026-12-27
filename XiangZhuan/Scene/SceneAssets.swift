@@ -22,11 +22,12 @@ final class SceneAssets {
         "bronze_color", "gilt_color", "loose_color", "peacock_color",
         "brass_color", "honed_color", "bamboo_color", "feather_color", "glow",
         "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
+        "qingtian_color", "furong_color", "jixue_color", "xuan_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
         "bronze_normal", "gilt_normal", "brass_normal", "honed_normal", "bamboo_normal", "loose_normal", "feather_normal",
-        "crane_normal", "pheasant_normal", "enamel_normal",
+        "crane_normal", "pheasant_normal", "enamel_normal", "xuan_normal",
     ]
     private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal"]
     private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
@@ -175,6 +176,16 @@ final class SceneAssets {
         var m = UnlitMaterial(program: additive)
         m.color = .init(tint: UIColor(white: 0.55, alpha: 1), texture: texture("glow", clamp: true))
         m.writesDepth = false
+        return m
+    }
+
+    /// 只用透明度画出形状的一层颜色，会受光：纸上的印泥、石头上刻的字。
+    func stain(_ tint: UIColor, mask: TextureResource?, roughness: Float = 1) -> PhysicallyBasedMaterial {
+        var m = plain(tint, roughness: roughness)
+        m.specular = 0.2
+        m.blending = .transparent(opacity: .init(scale: 1, texture: mask.map { .init($0) }))
+        // 全透明的地方也会反光，露出一个方框，所以直接不画。
+        m.opacityThreshold = 0.06
         return m
     }
 
