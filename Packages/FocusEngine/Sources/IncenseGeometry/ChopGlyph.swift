@@ -81,52 +81,19 @@ public enum ChopBoulder {
         return [cos(angle) * r + lean.x, t * height, sin(angle) * r + lean.y]
     }
 
+    /// 离石头表面大约多远，毫米。只用来看哪里挡光、哪里薄，不用很准。
+    static func distance(_ p: SIMD3<Float>) -> Float {
+        let t = p.y / 1000 / height
+        guard t < 0.985 else { return max(p.y - height * 1000 * 0.985, simd_length(SIMD2(p.x, p.z)) - 4) }
+        let level = max(t, 0), lean = SIMD2<Float>(-3.4, 1.2) * level * level
+        let q = SIMD2(p.x, p.z) - lean, angle = atan2(q.y, q.x), edge = point(angle: angle, t: level) * 1000
+        return (simd_length(q) - simd_distance(SIMD2(edge.x, edge.z), lean)) * 0.8
+    }
+
     /// 敲出来的斜面：(法线, 离中心多远)。
     private static let cuts: [SIMD4<Float>] = [
         SIMD4(0.80, 0.55, 0.24, 0.0228), SIMD4(-0.62, 0.62, 0.48, 0.0230), SIMD4(-0.55, 0.50, -0.67, 0.0205),
         SIMD4(0.30, 0.64, -0.71, 0.0236), SIMD4(0.24, 0.42, 0.88, 0.0195),
     ]
     private static let sharpness: Float = 16
-
-    public static func mesh() -> SurfaceMesh {
-        // 顶上收得快，那里多分几圈。
-        var mesh = SurfaceMesh.patch(columns: 160, rows: 90) { u, v in
-            point(angle: u * 2 * .pi, t: 1 - (1 - v) * (1 - v) * (1 - v * 0.2))
-        }
-        // 贴图从顶上往四周铺开，绕一圈没有接缝，顶上也不会挤成一点。0.1 米一格。
-        for i in mesh.positions.indices {
-            let angle = mesh.uvs[i].x * 2 * .pi, p = mesh.positions[i]
-            let away = simd_length(SIMD2(p.x, p.z)) + (height - p.y) * 0.55
-            mesh.uvs[i] = SIMD2(cos(angle), sin(angle)) * away * 10
-        }
-        mesh.relight()
-        return mesh
-    }
-}
-
-extension SurfaceMesh {
-    /// 由一个公式给出的曲面：u、v 从 0 到 1，贴图坐标就是 (u, v)。法线朝 ∂v × ∂u 那一侧，`isFlipped` 时朝另一侧。
-    public static func patch(columns: Int, rows: Int, isFlipped: Bool = false, at point: (Float, Float) -> SIMD3<Float>) -> SurfaceMesh {
-        var mesh = SurfaceMesh()
-        let e: Float = 0.002
-        for j in 0...rows {
-            for i in 0...columns {
-                let u = Float(i) / Float(columns), v = Float(j) / Float(rows)
-                // 收到一点的地方没有切线，退回去一点再量。
-                let w = min(max(v, e), 1 - 3 * e)
-                let du = point(u + e, w) - point(u - e, w), dv = point(u, w + e) - point(u, w - e)
-                let t = simd_normalize(du), n = simd_normalize(simd_cross(dv, du)) * (isFlipped ? -1 : 1)
-                mesh.positions.append(point(u, v))
-                mesh.normals.append(n)
-                mesh.tangents.append(t)
-                mesh.bitangents.append(simd_normalize(dv - n * simd_dot(dv, n)))
-                mesh.uvs.append([u, v])
-            }
-        }
-        let n = UInt32(columns + 1)
-        for j in 0..<UInt32(rows) {
-            for i in 0..<UInt32(columns) { mesh.addQuad(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) }
-        }
-        return mesh
-    }
 }

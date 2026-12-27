@@ -838,39 +838,6 @@ def light():
 
 # ---------- 印章 ----------
 
-def qingtian():
-    """青田石：青里带黄，腻得像冻，里面有云絮、几道细筋和零星的砂点。"""
-    n = 1024
-    cloud, mid = noise(n, n, 1, 7, 1.4), noise(n, n, 5, 60, 1.1)
-    vein = np.exp(-(noise(n, n, 1, 9, 1.3) / 0.035) ** 2) * smooth(-0.3, 0.8, noise(n, n, 1, 6, 1.0))
-    sand = smooth(1.05, 1.5, noise(n, n, 60, 260, 0.2))
-    col = mix(np.broadcast_to(lin(0.66, 0.67, 0.46), (n, n, 3)), lin(0.80, 0.79, 0.61), np.clip(0.5 + 0.5 * cloud + 0.18 * mid, 0, 1))
-    col = mix(col, lin(0.53, 0.51, 0.31), smooth(0.2, 1.2, -cloud) * 0.55)
-    col = mix(col, lin(0.88, 0.86, 0.72), vein * 0.5)
-    save_color("qingtian_color", mix(col, lin(0.42, 0.36, 0.22), sand * 0.5), 92)
-
-
-def furong():
-    """芙蓉石：桂月用的，奶黄里透一点粉，云絮比青田石软。"""
-    n = 1024
-    cloud, mid = noise(n, n, 1, 6, 1.5), noise(n, n, 4, 40, 1.2)
-    vein = np.exp(-(noise(n, n, 1, 14, 1.0) / 0.09) ** 2) * smooth(0.1, 1.0, noise(n, n, 1, 6, 1.0))
-    col = mix(np.broadcast_to(lin(0.84, 0.66, 0.40), (n, n, 3)), lin(0.92, 0.80, 0.58), np.clip(0.5 + 0.5 * cloud + 0.2 * mid, 0, 1))
-    col = mix(col, lin(0.80, 0.52, 0.34), smooth(0.2, 1.3, -cloud) * 0.6)
-    save_color("furong_color", mix(col, lin(0.96, 0.90, 0.76), vein * 0.35), 92)
-
-
-def jixue():
-    """鸡血石：灰黄的冻地上，朱砂红一片片洇开，边上散成细点。"""
-    n = 1024
-    cloud, mid = noise(n, n, 1, 7, 1.3), noise(n, n, 6, 90, 0.9)
-    col = mix(np.broadcast_to(lin(0.55, 0.49, 0.40), (n, n, 3)), lin(0.78, 0.72, 0.60), np.clip(0.5 + 0.5 * cloud + 0.2 * mid, 0, 1))
-    flow = noise(n, n, 1, 8, 1.1, (1, 2)) + 0.28 * noise(n, n, 8, 120, 0.7)
-    red = np.maximum(smooth(0.05, 0.45, flow), smooth(-0.35, 0.3, flow) * smooth(0.7, 1.1, noise(n, n, 40, 220, 0.3)))
-    blood = mix(np.broadcast_to(lin(0.60, 0.08, 0.06), (n, n, 3)), lin(0.76, 0.16, 0.10), np.clip(0.5 + 0.6 * mid, 0, 1))
-    save_color("jixue_color", mix(col, blood, np.clip(red, 0, 1) * 0.94), 92)
-
-
 def xuan():
     """宣纸：米白，看得见一丝丝的纤维和帘纹。"""
     n = 1024
@@ -883,10 +850,19 @@ def xuan():
     save_normal("xuan_normal", tooth * 0.5 + cloud * 0.8 + hairs * 0.5, 0.7)
 
 
+def paste():
+    """印泥：艾绒拌的油膏，拍上去是一颗颗的小疙瘩，油亮。"""
+    n = 512
+    lumps, fine, broad = noise(n, n, 24, 90, 0.5), noise(n, n, 60, 220, 0.2), noise(n, n, 2, 8, 1.0)
+    h = lumps * 1.3 + fine * 0.35 + broad * 0.8
+    save_normal("paste_normal", h, 0.42)
+    save_gray("paste_rough", 0.46 + 0.10 * lumps + 0.06 * fine + 0.05 * broad)
+
+
 GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze,
               ru=ru, gilt=gilt, metal=metal, honed=honed, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
               crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain,
-              qingtian=qingtian, furong=furong, jixue=jixue, xuan=xuan)
+              xuan=xuan, paste=paste)
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

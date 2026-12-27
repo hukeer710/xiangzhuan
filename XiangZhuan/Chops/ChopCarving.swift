@@ -130,19 +130,33 @@ enum ChopCarving {
     // MARK: - 位图
 
     /// 盖出来的印文，白色是有印泥的地方。印泥有厚有薄，边上有几处没盖实。
-    static func impression(_ form: ChopForm, _ face: ChopDesign.Face, pixels: Int = 640) -> CGImage? {
+    static func impression(_ form: ChopForm, _ face: ChopDesign.Face, pixels: Int = 1024) -> CGImage? {
         let s = size(form), side = max(s.width, s.height) * margin, scale = CGFloat(pixels) / side
-        return mask(width: pixels, height: pixels) { context in
+        let path = inked(form, face)
+        func place(_ context: CGContext) {
             context.translateBy(x: CGFloat(pixels) / 2, y: CGFloat(pixels) / 2)
             context.scaleBy(x: scale, y: scale)
-            context.addPath(inked(form, face))
+            context.addPath(path)
+        }
+        // 印泥被挤到边上，边比中间浓。
+        let rim = gray(width: pixels, height: pixels) { context in
+            place(context)
+            context.setStrokeColor(gray: 1, alpha: 1)
+            context.setLineWidth(0.55)
+            context.strokePath()
+        }
+        let unit = Float(side) / Float(pixels)
+        return mask(width: pixels, height: pixels) { context in
+            place(context)
             context.fillPath()
         } shade: { x, y in
-            let p = SIMD2(Float(x), Float(y)) / Float(pixels)
-            let press = Noise.fractal(p * 6, octaves: 3, seed: 5), grit = Noise.fractal(p * 120, octaves: 2, seed: 9)
-            // 压得轻的地方，纸的纹理会露出来。
-            let bare = simd_smoothstep(0.20, 0.50, grit * 0.8 + press * 0.75)
-            return min(0.86 - 0.34 * press + 0.10 * grit, 1) * (1 - 0.80 * bare)
+            // 毫米。
+            let p = SIMD3(Float(x), Float(y), 0) * unit
+            let press = Noise.solidFractal(p * 0.16 + 5, octaves: 3, seed: 5), fiber = Noise.solidFractal(p * SIMD3(1.3, 2.4, 1), octaves: 3, seed: 9)
+            let edge = Float(rim?[y * pixels + x] ?? 0) / 255
+            // 压得轻的地方，纸的纤维会露出来。
+            let bare = simd_smoothstep(0.16, 0.44, fiber * 0.85 + press * 0.55 - edge * 0.22)
+            return min(0.80 + 0.17 * edge - 0.22 * press + 0.10 * fiber, 1) * (1 - 0.72 * bare)
         }
     }
 
@@ -160,7 +174,7 @@ enum ChopCarving {
             for (i, column) in columns.enumerated() {
                 let x = (CGFloat(width) + total) / 2 - (CGFloat(i) + 0.5) * step * 1.18
                 for (k, character) in column.enumerated() {
-                    let text = NSAttributedString(string: String(character), attributes: [.font: font, .foregroundColor: UIColor.white])
+                    let text = NSAttributedString(string: String(character), attributes: [.font: font, .foregroundColor: UIColor.white, .strokeColor: UIColor.white, .strokeWidth: -5])
                     let box = text.size()
                     text.draw(at: CGPoint(x: x - box.width / 2, y: CGFloat(height) * 0.03 + (CGFloat(k) + 0.5) * step - box.height / 2))
                 }
@@ -170,27 +184,31 @@ enum ChopCarving {
     }
 
     private static func noteFont(size: CGFloat) -> UIFont {
-        for name in ["STKaitiSC-Regular", "KaitiSC-Regular", "STSongti-SC-Regular", "STSong"] {
+        for name in ["HiraMinProN-W6", "HiraMinProN-W3"] {
             if let font = UIFont(name: name, size: size) { return font }
         }
         let base = UIFont.systemFont(ofSize: size, weight: .regular)
         return base.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? base
     }
 
-    /// 画一张遮罩：先用白色画形状，再逐点乘上深浅。四个通道一样，当透明度用；不标成带透明度的图，不然深浅会被除掉。
-    private static func mask(width: Int, height: Int, draw: (CGContext) -> Void, shade: (Int, Int) -> Float) -> CGImage? {
+    /// 用白色画一张灰度图。坐标改成 y 向下，和毫米坐标、UIKit 一致。
+    private static func gray(width: Int, height: Int, draw: (CGContext) -> Void) -> [UInt8]? {
         var gray = [UInt8](repeating: 0, count: width * height)
         let drawn = gray.withUnsafeMutableBytes { raw in
             guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
-            // 改成 y 向下，和毫米坐标、UIKit 一致。
             context.translateBy(x: 0, y: CGFloat(height))
             context.scaleBy(x: 1, y: -1)
             context.setFillColor(gray: 1, alpha: 1)
             draw(context)
             return true
         }
-        guard drawn else { return nil }
+        return drawn ? gray : nil
+    }
+
+    /// 画一张遮罩：先用白色画形状，再逐点乘上深浅。四个通道一样，当透明度用；不标成带透明度的图，不然深浅会被除掉。
+    private static func mask(width: Int, height: Int, draw: (CGContext) -> Void, shade: (Int, Int) -> Float) -> CGImage? {
+        guard let gray = gray(width: width, height: height, draw: draw) else { return nil }
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         for y in 0..<height {
             for x in 0..<width where gray[y * width + x] > 0 {

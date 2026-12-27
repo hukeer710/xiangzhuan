@@ -28,6 +28,9 @@ final class ChopStage: RenderedStage {
     private let holder = Entity()
     private let print = ModelEntity()
     private let lamp = Entity()
+    /// 印章脚下的一圈暗。
+    private let contact = ModelEntity()
+    private var making: Task<Void, Never>?
     private var assets: SceneAssets?
     private var built: [String: Entity] = [:]
     private var shown: (design: ChopDesign, grade: ChopGrade)?
@@ -63,6 +66,7 @@ final class ChopStage: RenderedStage {
         root.addChild(holder)
         print.position = Self.mark
         root.addChild(print)
+        root.addChild(contact)
         resized(aspect: 1)
     }
 
@@ -102,17 +106,30 @@ final class ChopStage: RenderedStage {
     private func place(_ design: ChopDesign, _ grade: ChopGrade) {
         guard let assets else { return }
         let key = "\(design.id)/\(grade.rawValue)"
-        let chop = built[key] ?? ChopModel.make(design, grade, assets: assets)
-        built[key] = chop
+        // 算一枚要一小会儿。先留着上一枚，算好了再换。
+        making?.cancel()
+        making = Task {
+            var chop = built[key]
+            if chop == nil {
+                chop = await ChopModel.make(design, grade, assets: assets)
+                if built.count >= 6 { built.removeAll() }
+                built[key] = chop
+            }
+            guard !Task.isCancelled, let chop else { return }
+            reveal(chop, design, grade, assets)
+        }
+    }
+
+    private func reveal(_ chop: Entity, _ design: ChopDesign, _ grade: ChopGrade, _ assets: SceneAssets) {
         for old in Array(holder.children) { old.removeFromParent() }
         holder.addChild(chop)
         Studio.receiveEnvironment(chop, from: ibl)
-
+        contact.model = ChopModel.contactShadow(design.form, assets: assets)?.model
         let size = ChopCarving.size(design.form)
         let side = Float(max(size.width, size.height) * ChopCarving.margin) / 1000 * zoom
         if let image = ChopCarving.impression(design.form, design.face(grade)),
            let mask = try? TextureResource(image: image, options: .init(semantic: .raw)) {
-            print.model = ModelComponent(mesh: .generatePlane(width: side, depth: side), materials: [assets.stain(UIColor(red: 0.70, green: 0.16, blue: 0.11, alpha: 1), mask: mask)])
+            print.model = ModelComponent(mesh: .generatePlane(width: side, depth: side), materials: [assets.stain(UIColor(red: 0.72, green: 0.13, blue: 0.085, alpha: 1), mask: mask)])
         }
         pose()
     }
@@ -201,6 +218,11 @@ final class ChopStage: RenderedStage {
                   from: simd_mix([-0.80, 0.86, 0.46], [-0.62, 0.70, 0.92], SIMD3(repeating: tip)), relativeTo: nil)
         holder.scale = SIMD3(repeating: zoom)
         holder.position = place
+        // 离纸越远，脚下的暗越淡。
+        contact.position = [place.x, 0.0012, place.z]
+        contact.orientation = simd_quatf(angle: turn, axis: [0, 1, 0])
+        contact.scale = SIMD3(repeating: zoom)
+        contact.components.set(OpacityComponent(opacity: exp(-max(place.y - 0.001, 0) / 0.018)))
         onChange()
     }
 }

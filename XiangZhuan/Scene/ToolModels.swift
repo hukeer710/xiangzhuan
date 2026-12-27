@@ -80,12 +80,11 @@ enum MoldModel {
     }
 
     /// - Parameter crown: 平面微微鼓起的程度。平得像玻璃的铜片只反一种光，稍微鼓一点才有明暗过渡。
-    /// - Parameter edges: 哪几面的边要磨圆。`.front` 是朝上的那面。
-    static func extrude(_ path: Path, depth: Float, chamfer: Float, edges: MeshResource.ShapeExtrusionOptions.ChamferMode = .both, crown: Float = 0, _ material: PhysicallyBasedMaterial) -> Entity {
+    static func extrude(_ path: Path, depth: Float, chamfer: Float, crown: Float = 0, _ material: PhysicallyBasedMaterial) -> Entity {
         var options = MeshResource.ShapeExtrusionOptions()
         options.extrusionMethod = .linear(depth: depth * 1000)
         options.chamferRadius = chamfer * 1000
-        options.chamferMode = edges
+        options.chamferMode = .both
         // 轮廓已经全部化成短直线。
         options.boundaryResolution = .uniformSegmentsPerSpan(segmentCount: 1)
         guard let mesh = try? MeshResource(extruding: path, extrusionOptions: options), let flat = planarUV(mesh, crown: crown) else { return Entity() }
