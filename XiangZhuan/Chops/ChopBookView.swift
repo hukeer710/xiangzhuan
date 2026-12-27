@@ -63,9 +63,9 @@ struct ChopBookView: View {
         let hasPrints = neighbors.contains { !Self.earlier(earned($0)).isEmpty }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(category.title).font(.headline)
+                Text(category.title).textLevel(.name)
                 Spacer()
-                Text(total).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text(total).monospacedDigit().textLevel(.note)
             }
             ChopPhoto(chop: latest?.chop ?? ChopSlot.current(category, earned: issues)?.chop ?? chops[0], level: latest?.level)
             // 之前得到的三枚。
@@ -110,7 +110,8 @@ struct ChopShelfView: View {
                         }
                     } header: {
                         if let title = shelf.title {
-                            Text(title).font(.headline)
+                            Text(title).textLevel(.title)
+                                .padding(.top, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityAddTraits(.isHeader)
                         }
@@ -156,12 +157,12 @@ struct ChopShelfView: View {
                 .brightness(history.level == nil ? -0.06 : 0)
             HStack(alignment: .firstTextBaseline) {
                 Text(history.level.map { chop.levels[$0].name } ?? (chop.riddle == nil ? chop.levels[0].name : "锦盒"))
-                    .font(.subheadline.weight(.semibold))
+                    .textLevel(.name)
                 Spacer(minLength: 4)
-                Text(Self.aside(history)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(Self.aside(history)).monospacedDigit().textLevel(.detail)
             }
             if history.level == nil {
-                Text(chop.riddle ?? chop.levels[0].rule).font(.caption).foregroundStyle(.secondary)
+                Text(chop.riddle ?? chop.levels[0].rule).textLevel(.detail)
             }
             // 数字点开再看，这里一条线就知道差多少。
             if history.isLive, let next = history.nextLevel, let progress = ChopText.progress(chop, next, focus.chopTally) {

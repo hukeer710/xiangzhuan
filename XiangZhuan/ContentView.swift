@@ -25,12 +25,13 @@ struct ContentView: View {
                 Spacer()
                 VStack(spacing: 20) {
                     if focus.phase == .idle { MoldPicker() } else { VStack(spacing: 6) {
+                        // 倒计时是这一页最要紧的，步骤名和结果小一级。
                         Text(statusText(at: now))
-                            .font(.title2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(isBurning ? TextLevel.hero.font.monospacedDigit() : .title2.bold())
                         if focus.phase == .ritual {
                             Text(guidance)
-                                .font(.footnote)
+                                .font(TextLevel.note.font)
+                                .multilineTextAlignment(.center)
                                 .foregroundStyle(focus.isSpoonEmpty ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                                 .contentTransition(.opacity)
                         }
@@ -102,6 +103,7 @@ struct ContentView: View {
         switch focus.phase {
         case .idle:
             Button("开始打香篆") { focus.beginRitual() }
+                .fontWeight(.semibold)
                 .buttonStyle(.borderedProminent)
         case .ritual:
             VStack(spacing: 12) {
@@ -112,6 +114,7 @@ struct ContentView: View {
                     .accessibilityAction(named: "完成这一步") { focus.completeStepForVoiceOver() }
                 HStack(spacing: 4) {
                     Button(role: .cancel) { focus.cancelRitual() } label: { Self.wideLabel("放弃") }
+                        .tint(.secondary)
                     // 熟练后可以一键打好，只留点香；正在自动打时不显示。
                     if focus.canQuickRitual, focus.ritual.step.rawValue < Ritual.Step.lightIncense.rawValue, !focus.isQuickRitualPlaying {
                         Button { focus.quickRitual() } label: { Self.wideLabel("快速打篆") }
@@ -121,15 +124,19 @@ struct ContentView: View {
             }
         case .burning, .away:
             Text("香在烧，别玩手机")
-                .foregroundStyle(.secondary)
+                .textLevel(.note)
+                // 靠着上面的倒计时，不在留给按钮的高度里居中。
+                .frame(maxHeight: .infinity, alignment: .top)
         case .completed:
             VStack(spacing: 12) {
                 unlockNote
                 Button("再打一炉") { focus.reset() }
+                    .fontWeight(.semibold)
                     .buttonStyle(.borderedProminent)
             }
         case .extinguished:
             Button("再打一炉") { focus.reset() }
+                .fontWeight(.semibold)
                 .buttonStyle(.borderedProminent)
         }
     }
@@ -205,12 +212,11 @@ struct ContentView: View {
             } label: {
                 Label("解锁了\(focus.newUnlocks.joined(separator: "、"))", systemImage: "sparkles")
             }
-            .font(.callout)
+            .font(TextLevel.name.font)
             .tint(.orange)
         } else if let next = Unlocks.next(focus.practice), let hint = Unlocks.hint(for: next, focus.practice) {
             Text("\(hint)，得到「\(next.name)」")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .textLevel(.note)
         }
     }
 

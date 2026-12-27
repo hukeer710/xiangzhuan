@@ -50,13 +50,13 @@ struct ChopDetailView: View {
     private func title(_ shown: EarnedChop?) -> some View {
         VStack(spacing: 6) {
             if let level = shown.map({ chop.levels[$0.level] }) {
-                Text(level.name).font(.title.bold())
-                Text(level.rule).font(.subheadline).foregroundStyle(.secondary)
+                Text(level.name).textLevel(.hero)
+                Text(level.rule).textLevel(.note)
             } else {
-                Text(chop.riddle == nil ? chop.levels[0].name : "锦盒").font(.title.bold())
-                Text(chop.riddle ?? chop.levels[0].rule).font(.subheadline).foregroundStyle(.secondary)
+                Text(chop.riddle == nil ? chop.levels[0].name : "锦盒").textLevel(.hero)
+                Text(chop.riddle ?? chop.levels[0].rule).textLevel(.note)
                 // 有进度条的，写在进度条上面。
-                if let issue = slot.issue, progress(history) == nil { Text(ChopText.window(issue)).font(.subheadline).foregroundStyle(.secondary) }
+                if let issue = slot.issue, progress(history) == nil { Text(ChopText.window(issue)).textLevel(.note) }
             }
         }
         .multilineTextAlignment(.center)
@@ -71,6 +71,7 @@ struct ChopDetailView: View {
                 .buttonStyle(.bordered)
                 .tint(.white)
             Button("盖印") { stage.stamp() }
+                .fontWeight(.semibold)
                 .buttonStyle(.borderedProminent)
         }
         .controlSize(.large)
@@ -112,17 +113,16 @@ struct ChopDetailView: View {
     @ViewBuilder private func next(_ history: ChopHistory) -> some View {
         if let progress = progress(history) {
             VStack(spacing: 8) {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     // 没得到过的，名字就在上面；再得一次的，还是这一枚。
                     if history.level != nil, history.nextLevel != nil {
-                        Text(ChopText.rank(chop, progress.level))
+                        Text(ChopText.rank(chop, progress.level)).textLevel(.name)
                     } else if let issue = slot.issue {
-                        Text(ChopText.window(issue)).foregroundStyle(.secondary)
+                        Text(ChopText.window(issue)).textLevel(.note)
                     }
                     Spacer()
-                    Text(progress.text).monospacedDigit().foregroundStyle(.secondary)
+                    Quantity(progress.text)
                 }
-                .font(.subheadline)
                 ProgressView(value: Double(progress.done), total: Double(progress.goal))
                     .accessibilityHidden(true)
             }

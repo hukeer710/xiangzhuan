@@ -48,16 +48,16 @@ struct RecordsView: View {
                         if let group = groups.first(where: { $0.day == selectedDay }) {
                             rows(group.records)
                         } else {
-                            Text("这天没有记录").foregroundStyle(.secondary)
+                            Text("这天没有记录").textLevel(.note)
                         }
                     } header: {
                         HStack {
-                            Text(Self.dayTitle(selectedDay))
+                            Text(Self.dayTitle(selectedDay)).fontWeight(.medium)
                             Spacer()
                             Button("显示全部") { self.selectedDay = nil }
-                                .font(.footnote)
                                 .tint(.orange)
                         }
+                        .font(TextLevel.note.font)
                     }
                 } else {
                     ForEach(groups, id: \.day) { group in
@@ -65,10 +65,13 @@ struct RecordsView: View {
                             rows(group.records)
                         } header: {
                             HStack {
-                                Text(Self.dayTitle(group.day))
+                                Text(Self.dayTitle(group.day)).fontWeight(.medium)
                                 Spacer()
                                 Text(Self.dayTotal(group.records)).fontWeight(.regular)
                             }
+                            // 日子只是分组，比每一炉的名字轻。
+                            .font(TextLevel.note.font)
+                            .foregroundStyle(.secondary)
                             .accessibilityElement(children: .combine)
                         }
                     }
@@ -94,7 +97,7 @@ struct RecordsView: View {
             : AnyLayout(HStackLayout(spacing: 12))
         return NavigationLink(value: ChopBookLink()) {
             layout {
-                Text("印谱")
+                Text("印谱").textLevel(.name)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
                     ForEach(chops.prefix(3)) { record in
@@ -146,14 +149,11 @@ private struct StatCell: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value).font(.title.bold().monospacedDigit())
-                Text(unit).font(.footnote).foregroundStyle(.secondary)
-            }
+            Quantity("\(value) \(unit)", size: .stat)
             // 字很大时缩一点，数字不拆成两行。
             .lineLimit(1)
             .minimumScaleFactor(0.5)
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
+            Text(label).textLevel(.detail).lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -177,17 +177,13 @@ private struct RecordRow: View {
                 .saturation(completed ? 1 : 0.4)
                 .opacity(completed ? 1 : 0.6)
             VStack(alignment: .leading, spacing: 2) {
-                Text(RecordText.title(record)).foregroundStyle(completed ? .primary : .secondary)
-                Text(caption(result))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(RecordText.title(record)).font(TextLevel.name.font).foregroundStyle(completed ? .primary : .secondary)
+                Text(caption(result)).textLevel(.detail)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             // 灭了的整行是灰的，写着"12 / 25 分钟"，不用再说一遍。
-            Text(RecordText.burned(result))
-                .monospacedDigit()
+            Quantity(RecordText.burned(result), isMuted: !completed)
                 .accessibilityLabel("\(RecordText.spokenBurned(result))，\(completed ? "烧完了" : "香灭了")")
-                .foregroundStyle(completed ? .primary : .secondary)
         }
         .accessibilityElement(children: .combine)
     }

@@ -33,8 +33,8 @@ struct ChopAwardView: View {
                 if let chop = earned.chop {
                     let level = chop.levels[earned.level]
                     VStack(spacing: 6) {
-                        Text(level.name).font(.largeTitle.bold())
-                        Text(level.rule).font(.subheadline).foregroundStyle(.secondary)
+                        Text(level.name).textLevel(.hero)
+                        Text(level.rule).textLevel(.note)
                     }
                     .multilineTextAlignment(.center)
                     .accessibilityElement(children: .combine)
@@ -50,7 +50,7 @@ struct ChopAwardView: View {
                 Button {
                     if isLast { onDone() } else { index += 1 }
                 } label: {
-                    Text("收下").frame(maxWidth: .infinity)
+                    Text("收下").fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

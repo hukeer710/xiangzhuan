@@ -54,7 +54,7 @@ struct FocusCalendarView: View {
                 .disabled(!results.contains { $0.endedAt < month.start })
             Spacer()
             Text(month.start.formatted(.dateTime.year().month(.wide)))
-                .font(.headline)
+                .textLevel(.title)
                 .multilineTextAlignment(.center)
                 .accessibilityValue(month.focusedDays > 0 ? "专注了 \(month.focusedDays) 天" : "这个月还没有烧完的香")
                 .accessibilityAddTraits(.isHeader)

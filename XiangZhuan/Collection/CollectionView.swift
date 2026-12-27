@@ -74,19 +74,17 @@ struct CollectionView: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         return layout {
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).font(.title3.bold())
+                Text(item.name).font(.title2.bold())
                 if item.category == .mold {
                     Text(MoldPicker.measure(item))
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                        .font(TextLevel.note.font)
                 }
                 // 留够两行，别的类再补上篆模多出来的那行，换着看时下面不会跳。
                 Text(item.detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .textLevel(.detail)
                     .lineLimit(typeSize.isAccessibilitySize ? 8 : 2, reservesSpace: !typeSize.isAccessibilitySize)
                 if item.category != .mold, !typeSize.isAccessibilitySize {
-                    Text(" ").font(.caption).accessibilityHidden(true)
+                    Text(" ").font(TextLevel.note.font).accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,8 +99,7 @@ struct CollectionView: View {
             let tally = Unlocks.tally(item, focus.practice)
             VStack(alignment: .leading, spacing: 6) {
                 Label(hint, systemImage: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .textLevel(.detail)
                 ProgressView(value: Double(tally.done), total: Double(tally.goal))
                     .tint(.orange)
                     .accessibilityHidden(true)
@@ -169,13 +166,11 @@ struct CollectionView: View {
     /// 这一类的全部东西。篆模按黄铜、白铜、乌铜分开，每档从小到大；别的照目录的顺序。
     private func shelf(onPick: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(Self.note(category))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Text(Self.note(category)).textLevel(.detail)
             if category == .mold {
                 ForEach([MoldMetal.brass, .silver, .black], id: \.self) { metal in
                     Text(metal.title)
-                        .font(.subheadline.weight(.semibold))
+                        .textLevel(.title)
                         .accessibilityAddTraits(.isHeader)
                     grid(Self.molds(of: metal), onPick)
                 }
@@ -236,12 +231,12 @@ struct CollectionView: View {
                         .strokeBorder(.white, lineWidth: item == shown ? 2.5 : 0)
                 }
             Text(item.name)
-                .font(.footnote)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(isLocked ? .secondary : .primary)
                 .multilineTextAlignment(.center)
             if let range = item.minutes {
                 Text("\(range.lowerBound)–\(range.upperBound) 分")
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -260,8 +255,7 @@ struct CollectionView: View {
                 Text("全部收齐了")
             }
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .textLevel(.detail)
         .padding(.top, 6)
         .accessibilityElement(children: .combine)
     }

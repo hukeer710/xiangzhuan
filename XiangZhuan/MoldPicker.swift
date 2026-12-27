@@ -14,10 +14,9 @@ struct MoldPicker: View {
         VStack(spacing: 14) {
             HStack(spacing: 22) {
                 step("minus", "短一点", to: focus.minutes - 5, isOn: focus.minutes > (choices.first ?? 0))
-                Text("\(focus.minutes) 分钟")
-                    .font(.title2.monospacedDigit())
+                Quantity("\(focus.minutes) 分钟", size: .hero)
                     .contentTransition(.numericText(value: Double(focus.minutes)))
-                    .frame(minWidth: 116)
+                    .frame(minWidth: 140)
                 step("plus", "长一点", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
             }
             strip
@@ -71,11 +70,11 @@ struct MoldPicker: View {
                                     .overlay { Circle().stroke(.orange, lineWidth: mold == current ? 2 : 0) }
                                     .frame(height: 74)
                                 Text(mold.name)
-                                    .font(.caption)
+                                    .font(.footnote.weight(mold == current ? .semibold : .regular))
                                     .foregroundStyle(mold == current ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                                 Text("\(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分")
                                     .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(mold == current ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .buttonStyle(.plain)
