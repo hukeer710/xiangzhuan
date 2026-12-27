@@ -159,9 +159,12 @@ final class ChopStage: RenderedStage {
         making = Task {
             var made = built[exhibit.id]
             if made == nil {
-                made = await ChopModel.make(exhibit, assets: assets)
+                // 拍照片用的不存，照片自己会存。
+                let kept = isPhoto ? nil : await ChopStore.load(exhibit)
+                if let kept { made = kept } else { made = await ChopModel.make(exhibit, assets: assets) }
                 if built.count >= 6 { built.removeAll() }
                 built[exhibit.id] = made
+                if kept == nil, !isPhoto, let made { ChopStore.save(made, exhibit) }
             }
             guard !Task.isCancelled, let made else { return }
             reveal(made, exhibit, assets)
