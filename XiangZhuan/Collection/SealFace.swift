@@ -46,11 +46,3 @@ struct SealLine: Shape {
         return result
     }
 }
-
-extension SealPattern {
-    /// 真实尺寸，比如 "6.5 厘米"。
-    var sizeText: String {
-        let mm = realMillimeters
-        return mm % 10 == 0 ? "\(mm / 10) 厘米" : "\(mm / 10).\(mm % 10) 厘米"
-    }
-}

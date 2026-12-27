@@ -64,6 +64,8 @@ final class IncenseScene: RenderedStage {
     private var state = SceneState()
     /// 界面要的样子。等到下一帧开头才换上，不在画到一半时动场景。
     private var wanted = SceneState()
+    /// 正在后台算哪块篆模。
+    private var preparing: SealPattern?
     private var look: SceneLook?
     private var shot: Shot?
 
@@ -168,7 +170,9 @@ final class IncenseScene: RenderedStage {
 
     func load() async {
         guard assets == nil else { return }
+        async let mold: Void = MoldModel.prepare(wanted.look.mold)
         let assets = await loadAssets()
+        await mold
         guard self.assets == nil else { return }
         self.assets = assets
 
@@ -198,10 +202,25 @@ final class IncenseScene: RenderedStage {
         wanted = new
     }
 
+    private func isMoldReady(_ mold: SealPattern) -> Bool {
+        if MoldModel.isReady(mold) { return true }
+        if preparing != mold {
+            preparing = mold
+            Task {
+                await MoldModel.prepare(mold)
+                if preparing == mold { preparing = nil }
+                wake()
+            }
+        }
+        return false
+    }
+
     private func refresh(animated: Bool) {
         guard let assets else { return }
         let hasteChanged = state.haste != builtHaste
-        if state.look != look { applyLook(state.look, assets) } else if hasteChanged { buildIncense(state.look.powder, assets) }
+        if state.look != look { applyLook(state.look, assets) } else if hasteChanged { isIncenseStale = true }
+        // 灰上没有香篆时不做，挑篆模才不会卡；开始打香篆前补上。
+        if isIncenseStale, state.showsIncense || state.step != nil || powder == nil { buildIncense(state.look.powder, assets) }
         if state.shot != shot {
             // 第一次直接就位，之后缓缓移过去。
             if shot == nil || !animated {
@@ -334,15 +353,14 @@ final class IncenseScene: RenderedStage {
         }
         if old?.mold != new.mold {
             path = new.mold.path
+            isIncenseStale = true
             mold.removeFromParent()
-            (mold, moldGrip) = MoldModel.make(new.mold, path: path, assets: assets)
+            (mold, moldGrip) = MoldModel.make(new.mold, assets: assets)
             mold.isEnabled = false
             gripLevel = 0
             place(mold)
         }
-        if old?.mold != new.mold || old?.powder != new.powder {
-            buildIncense(new.powder, assets)
-        }
+        if old?.powder != new.powder { isIncenseStale = true }
     }
 
     /// 放进场景，投影子，并接上环境光。
@@ -384,8 +402,11 @@ final class IncenseScene: RenderedStage {
     // MARK: - 香篆
 
     private var builtHaste: Float = 0
+    /// 换了篆模或香粉，香篆还没跟着重做。
+    private var isIncenseStale = true
 
     private func buildIncense(_ style: PowderStyle, _ assets: SceneAssets) {
+        isIncenseStale = false
         builtHaste = state.haste
         powder?.mesh.entity.removeFromParent()
         burnt?.mesh.entity.removeFromParent()
@@ -517,7 +538,8 @@ final class IncenseScene: RenderedStage {
     /// 每帧调用：火线缓缓前移、火光跳动、烟上升。
     func step(_ dt: Float) {
         guard let assets else { return }
-        if wanted != state {
+        // 新篆模还在后台算的时候，先照原来的样子画。
+        if wanted != state, isMoldReady(wanted.look.mold) {
             state = wanted
             refresh(animated: true)
         }

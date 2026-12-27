@@ -296,14 +296,24 @@ extension ChopSkin {
     /// 锦盒：藏青的底，织着金线的菱格和小团花；骨签是象牙白的，带子是金褐色的。
     private func brocade(_ p: SIMD3<Float>, grain: Float) -> Spot {
         let t = Self.tones, front = ChopSolid.casketHalf.y
-        if ChopSolid.pin(p, front) < 0.22 {
+        if p.z > front + 0.05, ChopSolid.pin(p, front) < 0.2 {
             return Spot(color: t.bone * (0.95 + 0.12 * Noise.solid(p * SIMD3(0.5, 6, 6), seed: 200)), rough: 0.30, height: 0)
         }
-        // 每一面都从正中往外排。
-        let isTop = p.y > 20.6, isSide = abs(p.x) > ChopSolid.casketHalf.x - 0.35
-        let q = isTop ? SIMD2(p.x, p.z) : SIMD2(isSide ? p.z : p.x, p.y - ChopSolid.seam)
+        // 把盒子摊平：整块布从盖顶往四面折下去，过棱的时候花纹接着走，不会叠在一起。
+        let half = ChopSolid.casketHalf, fold = ChopSolid.round, tall: Float = 21, bend = fold * .pi / 2
+        /// 从盖顶正中往下走了多远，盖顶平的部分到 `top`。
+        func down(_ x: Float, _ top: Float) -> Float {
+            guard p.y > tall - fold else { return top + bend + tall - fold - p.y }
+            return x < top ? x : top + fold * atan2(x - top, p.y - tall + fold)
+        }
+        let flat = half - fold, past = SIMD2(abs(p.x), abs(p.z)) - flat, isSide = past.x > past.y
+        /// 横着走了多远：到竖着的棱上也按弧长算。盖顶是平的，不用。
+        func across(_ x: Float, _ own: Float, _ other: Float) -> Float {
+            own > 0 && other > 0 && p.y < tall - fold ? (x < 0 ? -1 : 1) * (abs(x) - own + fold * atan2(own, other)) : x
+        }
+        let q = isSide ? SIMD2(down(abs(p.x), flat.x), across(p.z, past.y, past.x)) : SIMD2(across(p.x, past.x, past.y), down(abs(p.z), flat.y))
         let weave = 0.5 + 0.5 * sin(q.x * 21) * sin(q.y * 21)
-        if !isTop, !isSide, p.z > 0, ChopSolid.ribbon(p) > 0.4 {
+        if !isSide, p.z > 0, ChopSolid.ribbon(p) > 0.4 {
             return Spot(color: t.ribbon * (0.8 + 0.35 * weave), rough: 0.75, height: 0.03 * weave)
         }
         let size: Float = 6, a = SIMD2(q.x + q.y, q.x - q.y) / size, cell = a - SIMD2(a.x.rounded(), a.y.rounded())

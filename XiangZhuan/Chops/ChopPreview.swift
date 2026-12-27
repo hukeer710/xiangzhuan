@@ -10,7 +10,7 @@ struct ChopPreview: View {
     static let request = UserDefaults.standard.string(forKey: "chopPreview")
 
     let scene: IncenseScene
-    @State private var stage = ChopStage()
+    @State private var stage = ChopStage(isPhoto: true)
 
     var body: some View {
         let words = (Self.request ?? "").split(separator: " ").map(String.init)

@@ -17,18 +17,28 @@ struct ChopPhoto: View {
     var chop: Chop
     /// 得到的是第几档；nil 是还没得到。
     var level: Int?
+    /// 再次得到的那一枚。石头和第一次的不同，提前拍的照片对不上，要现拍。
+    var again: EarnedChop?
+    @Environment(FocusModel.self) private var focus
+    @State private var fresh: (id: String, image: UIImage)?
 
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image = UIImage.chopPhoto(level.map { "\(chop.id)_\($0)" } ?? "blank_\(chop.riddle == nil ? chop.id : "casket")") {
+                if let fresh, fresh.id == again?.id {
+                    Image(uiImage: fresh.image).resizable().scaledToFill()
+                } else if let image = UIImage.chopPhoto(level.map { "\(chop.id)_\($0)" } ?? "blank_\(chop.riddle == nil ? chop.id : "casket")") {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     Color.xuan.opacity(0.2)
                 }
             }
             .clipShape(.rect(cornerRadius: 14))
+            .task(id: again?.id) {
+                guard let again, let image = await ChopPhotographer.shared.photo(of: again, scene: focus.scene), !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.25)) { fresh = (again.id, image) }
+            }
             .accessibilityHidden(true)
     }
 }

@@ -7,6 +7,7 @@ struct ChopDetailView: View {
     var slot: ChopSlot
     private var chop: Chop { slot.chop }
     @Environment(FocusModel.self) private var focus
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Query private var records: [ChopRecord]
     @State private var stage = ChopStage()
     @State private var haptics = Haptics()
@@ -19,24 +20,17 @@ struct ChopDetailView: View {
     var body: some View {
         let history = history
         let shown = history.earned.first { $0.id == pickedID } ?? history.earned.last
-        GeometryReader { space in
-            VStack(spacing: 0) {
-                // 印章固定在上半边，不跟着滚：上下拖是翻印面。字再大也看得到它。
-                ChopStageView(exhibit: shown.flatMap(ChopExhibit.init) ?? ChopExhibit(blank: chop), stage: stage, scene: focus.scene)
-                    .frame(height: space.size.height * 0.5)
-                ScrollView {
-                    VStack(spacing: 18) {
-                        title(shown)
-                        if shown != nil { actions }
-                        if history.earned.count > 1 { prints(history.earned, shown) }
-                        next(history)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 20)
-                }
+        DeskPage(isPaper: true) { clear in
+            ChopStageView(exhibit: shown.flatMap { ChopExhibit($0, isFirst: records.isFirst($0)) } ?? ChopExhibit(blank: chop), clear: clear, stage: stage, scene: focus.scene)
+        } panel: {
+            if typeSize.isAccessibilitySize {
+                // 字调得很大时放不下，下半页自己滚，不盖住印章。
+                ScrollView { words(history, shown) }
+                    .containerRelativeFrame(.vertical) { height, _ in height * 0.55 }
+            } else {
+                words(history, shown)
             }
         }
-        .background(Color(red: 0.07, green: 0.055, blue: 0.045))
         .navigationTitle(chop.category.title)
         .navigationBarTitleDisplayMode(.inline)
         .tint(.brass)
@@ -47,8 +41,20 @@ struct ChopDetailView: View {
         }
     }
 
+    private func words(_ history: ChopHistory, _ shown: EarnedChop?) -> some View {
+        VStack(spacing: Gap.group) {
+            VStack(spacing: Gap.block) {
+                title(shown)
+                if shown != nil { actions }
+            }
+            if history.earned.count > 1 { prints(history.earned, shown) }
+            next(history)
+        }
+        .padding(.horizontal, Gap.block)
+    }
+
     private func title(_ shown: EarnedChop?) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Gap.pair) {
             if let level = shown.map({ chop.levels[$0.level] }) {
                 Text(level.name).textLevel(.hero)
                 Text(level.rule).textLevel(.note)
@@ -66,12 +72,12 @@ struct ChopDetailView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 12) {
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Gap.pair)) : AnyLayout(HStackLayout(spacing: Gap.pair))
+        return row {
             Button(isFaceUp ? "立起来" : "看印面") { stage.turnOver(!stage.isFaceUp) }
                 .buttonStyle(.bordered)
-                .tint(.white)
-            Button("盖印") { stage.stamp() }
-                .fontWeight(.semibold)
+                .tint(Color.ink)
+            Button { stage.stamp() } label: { Text("盖印").fontWeight(.semibold).foregroundStyle(.white) }
                 .buttonStyle(.borderedProminent)
         }
         .controlSize(.large)
@@ -80,15 +86,16 @@ struct ChopDetailView: View {
     /// 得到过好几次的，或者升过级的，一次一个印文。点一下看那一次的印章。
     private func prints(_ earned: [EarnedChop], _ shown: EarnedChop?) -> some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 10) {
+            HStack(spacing: Gap.pair) {
                 ForEach(earned.reversed()) { each in
                     Button { pickedID = each.id } label: {
-                        VStack(spacing: 4) {
+                        VStack(spacing: Gap.tight) {
                             ChopPrint(chop: chop, level: each.level, size: 56)
                             // 月令印三档的印文一样，写印材才分得清；别的写日期。
                             Text(chop.category == .monthly ? ChopText.rank(chop, each.level) : ChopText.day(each.date))
                                 .font(.caption2)
                                 .foregroundStyle(.black.opacity(0.65))
+                                .inked(11)
                         }
                         .padding(10)
                         .background(Color.xuan, in: .rect(cornerRadius: 10))
@@ -112,7 +119,7 @@ struct ChopDetailView: View {
     /// 还差多少：左边是下一档的名字，或者还剩几天；右边是数字。
     @ViewBuilder private func next(_ history: ChopHistory) -> some View {
         if let progress = progress(history) {
-            VStack(spacing: 8) {
+            VStack(spacing: Gap.pair) {
                 HStack(alignment: .firstTextBaseline) {
                     // 没得到过的，名字就在上面；再得一次的，还是这一枚。
                     if history.level != nil, history.nextLevel != nil {

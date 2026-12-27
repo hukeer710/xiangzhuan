@@ -30,9 +30,9 @@ struct RecordDetailView: View {
             }
             Section {
                 ForEach(used) { item in
-                    HStack(spacing: 14) {
+                    HStack(spacing: Gap.pair) {
                         ItemIcon(item: item)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Gap.tight) {
                             Text(item.category.title).textLevel(.detail)
                             Text(item.name).textLevel(.name)
                         }
@@ -61,13 +61,13 @@ struct RecordDetailView: View {
 
     private func header(_ result: FocusResult) -> some View {
         let completed = result.outcome == .completed
-        return VStack(spacing: 12) {
+        return VStack(spacing: Gap.block) {
             if let mold = record.item(.mold) {
                 SealFace(pattern: Appearance.mold(mold), size: 168)
                     .saturation(completed ? 1 : 0.4)
                     .opacity(completed ? 1 : 0.6)
             }
-            VStack(spacing: 4) {
+            VStack(spacing: Gap.pair) {
                 Quantity(RecordText.burned(result), size: .hero, isMuted: !completed)
                     .accessibilityLabel(RecordText.spokenBurned(result))
                 OutcomeLabel(outcome: result.outcome)

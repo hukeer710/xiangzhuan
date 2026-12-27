@@ -19,7 +19,9 @@ struct RecordsView: View {
         NavigationStack {
             List {
                 Section {
-                    HStack {
+                    // 字调得很大时一行放不下三个数字，竖着排。
+                    let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Gap.block)) : AnyLayout(HStackLayout())
+                    row {
                         StatCell(value: "\(stats.completedToday)", unit: "炉", label: "今天")
                         StatCell(value: "\(stats.streakDays)", unit: "天", label: "连续")
                         let total = Self.duration(stats.focusedTotal)
@@ -58,6 +60,7 @@ struct RecordsView: View {
                                 .tint(.orange)
                         }
                         .font(TextLevel.note.font)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Gap.pair, bottom: Gap.pair, trailing: Gap.pair))
                     }
                 } else {
                     ForEach(groups, id: \.day) { group in
@@ -72,11 +75,17 @@ struct RecordsView: View {
                             // 日子只是分组，比每一炉的名字轻。
                             .font(TextLevel.note.font)
                             .foregroundStyle(.secondary)
+                            .inked(15)
+                            .listRowInsets(EdgeInsets(top: 0, leading: Gap.pair, bottom: Gap.pair, trailing: Gap.pair))
                             .accessibilityElement(children: .combine)
                         }
                     }
                 }
             }
+            .listSectionSpacing(Gap.block)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            .contentMargins(.horizontal, Gap.block, for: .scrollContent)
+            .contentMargins(.top, 0, for: .scrollContent)
             .navigationDestination(for: ChopBookLink.self) { _ in ChopBookView() }
             .navigationDestination(for: FocusRecord.self) { RecordDetailView(record: $0) }
             .navigationTitle("专注记录")
@@ -88,6 +97,8 @@ struct RecordsView: View {
                 }
             }
         }
+        // 在这里收下印章的那一页是亮的，关掉以后要变回来。
+        .preferredColorScheme(.dark)
     }
 
     /// 印谱的入口：最近得到的三枚。
@@ -148,7 +159,7 @@ private struct StatCell: View {
     var label: String
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Gap.pair) {
             Quantity("\(value) \(unit)", size: .stat)
             // 字很大时缩一点，数字不拆成两行。
             .lineLimit(1)
@@ -171,13 +182,13 @@ private struct RecordRow: View {
         // 字很大时一行放不下左右两边，改成上下排。
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: Gap.pair))
         layout {
             icon
                 .saturation(completed ? 1 : 0.4)
                 .opacity(completed ? 1 : 0.6)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(RecordText.title(record)).font(TextLevel.name.font).foregroundStyle(completed ? .primary : .secondary)
+            VStack(alignment: .leading, spacing: Gap.tight) {
+                Text(RecordText.title(record)).font(TextLevel.name.font).foregroundStyle(completed ? .primary : .secondary).inked(17)
                 Text(caption(result)).textLevel(.detail)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -212,7 +223,7 @@ struct OutcomeLabel: View {
 
     var body: some View {
         let completed = outcome == .completed
-        HStack(spacing: 4) {
+        HStack(spacing: Gap.tight) {
             Image(systemName: completed ? "flame.fill" : "smoke")
                 .accessibilityHidden(true)
             Text(completed ? "烧完了" : "香灭了")

@@ -1,4 +1,5 @@
 import FocusEngine
+import SwiftData
 import SwiftUI
 
 /// 一次要展示的印章：最多依次展示三枚，其余在印谱里看。
@@ -18,49 +19,50 @@ struct ChopAwardView: View {
     var awards: ChopAwards
     var onDone: () -> Void
     @Environment(FocusModel.self) private var focus
+    @Query private var records: [ChopRecord]
     @State private var stage = ChopStage()
     @State private var haptics = Haptics()
     @State private var index = 0
 
     var body: some View {
         let earned = awards.shown[index]
-        VStack(spacing: 0) {
-            if let exhibit = ChopExhibit(earned) {
-                ChopStageView(exhibit: exhibit, stamping: true, stage: stage, scene: focus.scene)
-                    .ignoresSafeArea(edges: .top)
+        DeskPage(isPaper: true) { clear in
+            if let exhibit = ChopExhibit(earned, isFirst: records.isFirst(earned)) {
+                ChopStageView(exhibit: exhibit, stamping: true, clear: clear, stage: stage, scene: focus.scene)
             }
-            VStack(spacing: 16) {
+        } panel: {
+            VStack(spacing: Gap.group) {
                 if let chop = earned.chop {
                     let level = chop.levels[earned.level]
-                    VStack(spacing: 6) {
+                    VStack(spacing: Gap.pair) {
                         Text(level.name).textLevel(.hero)
                         Text(level.rule).textLevel(.note)
                     }
                     .multilineTextAlignment(.center)
                     .accessibilityElement(children: .combine)
                 }
-                let isLast = index == awards.shown.count - 1
-                if awards.shown.count > 1 {
-                    HStack(spacing: 8) {
-                        ForEach(awards.shown.indices, id: \.self) { Circle().fill(.white.opacity($0 == index ? 0.9 : 0.25)).frame(width: 7, height: 7) }
+                VStack(spacing: Gap.block) {
+                    if awards.shown.count > 1 {
+                        HStack(spacing: Gap.tight) {
+                            ForEach(awards.shown.indices, id: \.self) { Circle().fill(Color.ink.opacity($0 == index ? 0.9 : 0.25)).frame(width: 7, height: 7) }
+                        }
+                        .accessibilityElement()
+                        .accessibilityLabel("第 \(index + 1) 枚，共 \(awards.shown.count) 枚")
                     }
-                    .accessibilityElement()
-                    .accessibilityLabel("第 \(index + 1) 枚，共 \(awards.shown.count) 枚")
+                    Button {
+                        if index == awards.shown.count - 1 { onDone() } else { index += 1 }
+                    } label: {
+                        Text("收下").fontWeight(.semibold).foregroundStyle(.white).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                 }
-                Button {
-                    if isLast { onDone() } else { index += 1 }
-                } label: {
-                    Text("收下").fontWeight(.semibold).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
             }
-            // 字很大时让印章小一点，条件要写全。
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(24)
+            .padding(.horizontal, Gap.block)
         }
-        .background(Color(red: 0.07, green: 0.055, blue: 0.045))
         .tint(.brass)
+        // 状态栏的字也要是深色的。
+        .preferredColorScheme(.light)
         .onAppear { stage.onContact = { haptics.thud() } }
     }
 }

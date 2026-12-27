@@ -12,13 +12,13 @@ struct ChopBookView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: Self.columns(typeSize), spacing: 16) {
+            LazyVGrid(columns: Self.columns(typeSize), spacing: Gap.pair) {
                 ForEach(ChopCategory.allCases, id: \.self) { category in
                     NavigationLink(value: category) { card(category) }
                         .buttonStyle(.plain)
                 }
             }
-            .padding(16)
+            .padding(Gap.block)
         }
         .navigationTitle("印谱")
         .navigationBarTitleDisplayMode(.inline)
@@ -37,7 +37,7 @@ struct ChopBookView: View {
     }
 
     static func columns(_ size: DynamicTypeSize) -> [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: size.isAccessibilitySize ? 1 : 2)
+        Array(repeating: GridItem(.flexible(), spacing: Gap.pair, alignment: .top), count: size.isAccessibilitySize ? 1 : 2)
     }
 
     /// 除了最近的一枚，之前得到的三枚。月令印三档的印文一样，一个月只放一个。
@@ -61,16 +61,16 @@ struct ChopBookView: View {
         let all = ChopCategory.allCases, place = all.firstIndex(of: category) ?? 0
         let neighbors = typeSize.isAccessibilitySize ? [category] : all.indices.filter { $0 / 2 == place / 2 }.map { all[$0] }
         let hasPrints = neighbors.contains { !Self.earlier(earned($0)).isEmpty }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Gap.pair) {
             HStack(alignment: .firstTextBaseline) {
                 Text(category.title).textLevel(.name)
                 Spacer()
                 Text(total).monospacedDigit().textLevel(.note)
             }
-            ChopPhoto(chop: latest?.chop ?? ChopSlot.current(category, earned: issues)?.chop ?? chops[0], level: latest?.level)
+            ChopPhoto(chop: latest?.chop ?? ChopSlot.current(category, earned: issues)?.chop ?? chops[0], level: latest?.level, again: records.again(latest))
             // 之前得到的三枚。
             if hasPrints {
-                HStack(spacing: 6) {
+                HStack(spacing: Gap.tight) {
                     ForEach(Self.earlier(mine)) { earned in
                         if let chop = earned.chop {
                             ChopPrint(chop: chop, level: earned.level, size: 26)
@@ -82,7 +82,7 @@ struct ChopBookView: View {
                 .frame(minHeight: 34)
             }
         }
-        .padding(12)
+        .padding(Gap.pair)
         .background(.white.opacity(0.06), in: .rect(cornerRadius: 20))
         .contentShape(.rect(cornerRadius: 20))
         .accessibilityElement(children: .ignore)
@@ -101,24 +101,24 @@ struct ChopShelfView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: ChopBookView.columns(typeSize), spacing: 20) {
+            LazyVStack(spacing: Gap.group) {
                 ForEach(shelves) { shelf in
-                    Section {
-                        ForEach(shelf.slots) { slot in
-                            NavigationLink(value: slot) { tile(ChopHistory(slot, records)) }
-                                .buttonStyle(.plain)
-                        }
-                    } header: {
+                    VStack(spacing: Gap.block) {
                         if let title = shelf.title {
                             Text(title).textLevel(.title)
-                                .padding(.top, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityAddTraits(.isHeader)
+                        }
+                        LazyVGrid(columns: ChopBookView.columns(typeSize), spacing: Gap.group) {
+                            ForEach(shelf.slots) { slot in
+                                NavigationLink(value: slot) { tile(ChopHistory(slot, records)) }
+                                    .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
             }
-            .padding(16)
+            .padding(Gap.block)
         }
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -151,19 +151,18 @@ struct ChopShelfView: View {
 
     private func tile(_ history: ChopHistory) -> some View {
         let chop = history.chop
-        return VStack(alignment: .leading, spacing: 6) {
-            ChopPhoto(chop: chop, level: history.level)
+        return VStack(alignment: .leading, spacing: Gap.pair) {
+            ChopPhoto(chop: chop, level: history.earned.last?.level, again: records.again(history.earned.last))
                 .saturation(history.level == nil ? 0.7 : 1)
                 .brightness(history.level == nil ? -0.06 : 0)
-            HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: Gap.tight) { HStack(alignment: .firstTextBaseline) {
                 Text(history.level.map { chop.levels[$0].name } ?? (chop.riddle == nil ? chop.levels[0].name : "锦盒"))
                     .textLevel(.name)
                 Spacer(minLength: 4)
                 Text(Self.aside(history)).monospacedDigit().textLevel(.detail)
             }
-            if history.level == nil {
-                Text(chop.riddle ?? chop.levels[0].rule).textLevel(.detail)
-            }
+            // 得到了的写是怎么得到的；没得到的写条件，搭配类只给一句提示。
+            Text(history.level.map { chop.levels[$0].rule } ?? chop.riddle ?? chop.levels[0].rule).textLevel(.detail) }
             // 数字点开再看，这里一条线就知道差多少。
             if history.isLive, let next = history.nextLevel, let progress = ChopText.progress(chop, next, focus.chopTally) {
                 ProgressView(value: Double(progress.done), total: Double(progress.goal))

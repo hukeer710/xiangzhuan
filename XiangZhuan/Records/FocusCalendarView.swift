@@ -12,7 +12,8 @@ struct FocusCalendarView: View {
 
     var body: some View {
         let month = FocusMonth(containing: shownDate, results: results, calendar: calendar)
-        VStack(spacing: 12) {
+        VStack(spacing: Gap.block - 12) {
+            // 翻页键高 44，月份只有 20，多出来的 12 已经算在间距里。
             header(month)
             // 不能用 LazyVGrid：它在列表里报的高度会来回变，列表停不下来，一打开就崩溃。
             Grid(horizontalSpacing: 0, verticalSpacing: 4) {

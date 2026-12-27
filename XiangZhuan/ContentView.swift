@@ -23,25 +23,15 @@ struct ContentView: View {
             let now = context.date
             VStack(spacing: 20) {
                 Spacer()
-                VStack(spacing: 20) {
-                    if focus.phase == .idle { MoldPicker() } else { VStack(spacing: 6) {
-                        // 倒计时是这一页最要紧的，步骤名和结果小一级。
-                        Text(statusText(at: now))
-                            .font(isBurning ? TextLevel.hero.font.monospacedDigit() : .title2.bold())
-                        if focus.phase == .ritual {
-                            Text(guidance)
-                                .font(TextLevel.note.font)
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(focus.isSpoonEmpty ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                                .contentTransition(.opacity)
-                        }
-                    } }
+                VStack(spacing: Gap.group) {
+                    if focus.phase == .idle { MoldPicker() } else { status(at: now) }
                     controls
-                        .frame(height: focus.phase == .idle ? 50 : 96)
+                        // 烧着的时候没有按钮，留着位置，倒计时不会掉到最下面。
+                        .frame(minHeight: isBurning ? 73 : 50)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, Gap.block)
             .frame(maxWidth: .infinity)
             .background { textScrim }
             .opacity(hidesInterface ? 0 : 1)
@@ -70,7 +60,7 @@ struct ContentView: View {
         }
         .tint(.brass)
         .sheet(isPresented: $showRecords) { RecordsView() }
-        .sheet(isPresented: $showCollection) { CollectionView() }
+        .fullScreenCover(isPresented: $showCollection) { CollectionView() }
         .fullScreenCover(item: $awards) { awards in
             ChopAwardView(awards: awards) {
                 focus.markChopsSeen()
@@ -99,14 +89,38 @@ struct ContentView: View {
         #endif
     }
 
+    /// 这一刻在做什么：大字一行，说明一行。
+    private func status(at now: Date) -> some View {
+        VStack(spacing: Gap.pair) {
+            // 倒计时是这一页最要紧的，步骤名和结果小一级。
+            Text(statusText(at: now))
+                .font(isBurning ? TextLevel.hero.font.monospacedDigit() : .title2.bold())
+                .inked(isBurning ? 34 : 22)
+            switch focus.phase {
+            case .ritual:
+                Text(guidance)
+                    .font(TextLevel.note.font)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(focus.isSpoonEmpty ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .contentTransition(.opacity)
+                    .inked(15)
+            case .burning, .away: Text("香在烧，别玩手机").textLevel(.note)
+            case .completed: unlockNote
+            case .idle, .extinguished: EmptyView()
+            }
+        }
+    }
+
     @ViewBuilder private var controls: some View {
         switch focus.phase {
         case .idle:
             Button("开始打香篆") { focus.beginRitual() }
                 .fontWeight(.semibold)
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
         case .ritual:
-            VStack(spacing: 12) {
+            // 下面的按钮比字高出一截（好点中），这一截也算在间距里。
+            VStack(spacing: Gap.block - 14) {
                 RitualSteps(ritual: focus.ritual)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Self.title(for: focus.ritual.step))
@@ -123,21 +137,12 @@ struct ContentView: View {
                 }
             }
         case .burning, .away:
-            Text("香在烧，别玩手机")
-                .textLevel(.note)
-                // 靠着上面的倒计时，不在留给按钮的高度里居中。
-                .frame(maxHeight: .infinity, alignment: .top)
-        case .completed:
-            VStack(spacing: 12) {
-                unlockNote
-                Button("再打一炉") { focus.reset() }
-                    .fontWeight(.semibold)
-                    .buttonStyle(.borderedProminent)
-            }
-        case .extinguished:
+            Color.clear
+        case .completed, .extinguished:
             Button("再打一炉") { focus.reset() }
                 .fontWeight(.semibold)
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
         }
     }
 
@@ -181,7 +186,7 @@ struct ContentView: View {
     @ViewBuilder private var topButtons: some View {
         switch focus.phase {
         case .idle, .completed, .extinguished:
-            HStack(spacing: 10) {
+            HStack(spacing: Gap.pair) {
                 Button { showRecords = true } label: {
                     Image(systemName: "calendar")
                 }
@@ -298,8 +303,8 @@ private struct RitualSteps: View {
     var ritual: Ritual
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(spacing: Gap.pair) {
+            HStack(spacing: Gap.tight) {
                 ForEach(Ritual.Step.handmade, id: \.self) { step in
                     Circle()
                         .fill(step.rawValue <= ritual.step.rawValue ? Color.orange : Color.secondary.opacity(0.3))

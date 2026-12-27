@@ -46,8 +46,10 @@ final class RenderView: UIView {
     private var pace = RenderPace.lively
     /// 停下来之后再多画几帧：新模型的贴图要晚一两帧才到显卡上。
     private var framesLeft = 0
-    /// 上一帧的指令还没编完。这时不能动场景：渲染在另一条线程上，正读着的网格被改掉会崩溃。
+    /// 正在等画布，或者上一帧的指令还没编完。这时不能动场景：渲染在另一条线程上，正读着的网格被改掉会崩溃。
     private var isDrawing = false
+    /// 在这里等画布。画布一共三张，都用着的时候要等，最久一秒，在主线程上等整个 App 都会停住。
+    private let waiting = DispatchQueue(label: "RenderView.drawable", qos: .userInteractive)
 
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 
@@ -110,11 +112,26 @@ final class RenderView: UIView {
     }
 
     @objc private func draw(link: CADisplayLink) {
-        guard !isDrawing else { return }
-        let dt = lastTime.map { link.timestamp - $0 } ?? link.duration
-        lastTime = link.timestamp
+        guard !isDrawing, metalLayer.drawableSize.width > 0 else { return }
+        isDrawing = true
+        let time = link.timestamp, length = link.duration
+        nonisolated(unsafe) let layer = metalLayer
+        waiting.async { [weak self] in
+            nonisolated(unsafe) let drawable = layer.nextDrawable()
+            DispatchQueue.main.async { self?.draw(on: drawable, at: time, length) }
+        }
+    }
+
+    private func draw(on drawable: (any CAMetalDrawable)?, at time: CFTimeInterval, _ length: CFTimeInterval) {
+        // 等的时候可能已经离开屏幕，或者换了大小。
+        guard let link, let drawable, drawable.texture.width == Int(metalLayer.drawableSize.width), drawable.texture.height == Int(metalLayer.drawableSize.height) else {
+            isDrawing = false
+            return
+        }
+        let dt = lastTime.map { max(time - $0, 0) } ?? length
+        lastTime = time
         stage.step(Float(dt))
-        render(dt)
+        render(dt, on: drawable)
         let wanted = stage.pace
         if wanted != pace { setPace(wanted) }
         guard wanted == .still else { framesLeft = 12; return }
@@ -125,10 +142,9 @@ final class RenderView: UIView {
         }
     }
 
-    private func render(_ dt: TimeInterval) {
-        guard let renderer, metalLayer.drawableSize.width > 0, let drawable = metalLayer.nextDrawable() else { return }
+    private func render(_ dt: TimeInterval, on drawable: any CAMetalDrawable) {
+        guard let renderer else { return }
         nonisolated(unsafe) let frame = drawable
-        isDrawing = true
         do {
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
             // 指令交给显卡了，渲染线程就不再读场景，可以准备下一帧；不用等显卡画完，否则打香篆时会掉帧。

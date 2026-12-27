@@ -1,41 +1,33 @@
 import FocusEngine
 import SwiftUI
 
-/// 收藏柜：上面的展台看一件，下面按类挑。点图是看，按"换上"才换；没解锁的也能看，写明还差什么。
+/// 收藏柜：东西摆在书案上看，下面一排左右滑，停在中间圈里的就是选中的那件。
+/// 有了的直接用上；还没有的也能看，圈上画着做到了几成。
 struct CollectionView: View {
     @Environment(FocusModel.self) private var focus
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var category = CollectionCategory.mold
-    /// 展台上的那件。没点过就是正在用的那件。
-    @State private var picked: CollectionItem?
+    /// 圈里是哪件。
+    @State private var ringed: String?
+    /// 桌上摆的是哪件：滑过去的不摆，停下来才换。
+    @State private var placed: CollectionItem?
 
-    private var shown: CollectionItem {
-        if let picked, picked.category == category { picked } else { focus.loadout[category] }
+    private var items: [CollectionItem] {
+        category == .mold ? [MoldMetal.brass, .silver, .black].flatMap(Self.molds) : Catalog.items(in: category)
     }
+    private var shown: CollectionItem { items.first { $0.id == ringed } ?? focus.loadout[category] }
 
     var body: some View {
         NavigationStack {
-            GeometryReader { space in
-                if typeSize.isAccessibilitySize {
-                    // 字很大时上下都固定就没地方挑了，整页一起滚；点了哪件，回到上面看。
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(spacing: 16) {
-                                tabs
-                                stage(height: 220).id("stage")
-                                details
-                                shelf { proxy.scrollTo("stage", anchor: .top) }
-                            }
-                        }
-                    }
-                } else {
-                    VStack(spacing: 12) {
-                        stage(height: min(max(space.size.height * 0.33, 170), 320))
-                        details
+            DeskPage { clear in
+                ItemStageView(item: placed ?? shown, loadout: focus.loadout, clear: clear, scene: focus.scene)
+            } panel: {
+                VStack(spacing: Gap.group) {
+                    details.padding(.horizontal, Gap.block)
+                    VStack(spacing: Gap.block) {
+                        strip.id(category)
                         tabs
-                        ScrollView { shelf {} }
-                            .id(category)
                     }
                 }
             }
@@ -48,74 +40,35 @@ struct CollectionView: View {
             }
         }
         .tint(.brass)
+        .onAppear { ringed = ringed ?? focus.loadout[category].id }
+        .task(id: ringed) { await MoldModel.prepare(around: ringed, in: items) }
+        .task(id: shown) {
+            // 停稳了再换桌上的，一路滑过去的不用一件件做出来。
+            try? await Task.sleep(for: .milliseconds(placed == nil ? 0 : 180))
+            guard !Task.isCancelled else { return }
+            placed = shown
+            if focus.isUnlocked(shown), focus.loadout[shown.category] != shown { focus.equip(shown) }
+        }
     }
 
-    // MARK: - 展台
+    // MARK: - 圈里的这件
 
-    private func stage(height: CGFloat) -> some View {
-        ItemStageView(item: shown, loadout: focus.loadout, scene: focus.scene)
-            .frame(height: height)
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: "rotate.3d")
-                    .foregroundStyle(.white.opacity(0.45))
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    .padding(12)
-                    .accessibilityHidden(true)
-            }
-            .clipShape(.rect(cornerRadius: 20))
-            .padding(.horizontal, 16)
-    }
-
-    /// 展台上这件的名字、说明，和能不能换上。
     private var details: some View {
-        let item = shown
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).font(.title2.bold())
-                if item.category == .mold {
-                    Text(MoldPicker.measure(item))
-                        .font(TextLevel.note.font)
-                }
-                // 留够两行，别的类再补上篆模多出来的那行，换着看时下面不会跳。
-                Text(item.detail)
-                    .textLevel(.detail)
-                    .lineLimit(typeSize.isAccessibilitySize ? 8 : 2, reservesSpace: !typeSize.isAccessibilitySize)
-                if item.category != .mold, !typeSize.isAccessibilitySize {
-                    Text(" ").font(TextLevel.note.font).accessibilityHidden(true)
-                }
+        let hint = Unlocks.hint(for: shown, focus.practice)
+        return VStack(spacing: Gap.pair) {
+            Text(shown.name).textLevel(.hero)
+            HStack(spacing: Gap.tight) {
+                if hint != nil { Image(systemName: "lock.fill").imageScale(.small) }
+                Text(hint ?? (shown.minutes.map { "\($0.lowerBound)–\($0.upperBound) 分钟 · " } ?? "") + shown.detail)
+                    // 平时只占一行，换一件时下面不会上下跳；字调得很大时一行放不下，才折行。
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            status(item)
+            .font(TextLevel.note.font)
+            .foregroundStyle(.secondary)
+            .inked(TextLevel.note.em)
         }
-        .padding(.horizontal, 20)
-    }
-
-    @ViewBuilder private func status(_ item: CollectionItem) -> some View {
-        if let hint = Unlocks.hint(for: item, focus.practice) {
-            let tally = Unlocks.tally(item, focus.practice)
-            VStack(alignment: .leading, spacing: 6) {
-                Label(hint, systemImage: "lock.fill")
-                    .textLevel(.detail)
-                ProgressView(value: Double(tally.done), total: Double(tally.goal))
-                    .tint(.orange)
-                    .accessibilityHidden(true)
-            }
-            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 140)
-        } else if focus.loadout[item.category] == item {
-            Label("使用中", systemImage: "checkmark")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.orange)
-                .frame(minHeight: 44)
-        } else {
-            Button("换上") { focus.equip(item) }
-                .buttonStyle(.borderedProminent)
-                .frame(minHeight: 44)
-                .accessibilityLabel("换上\(item.name)")
-        }
+        .multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - 分类
@@ -123,12 +76,13 @@ struct CollectionView: View {
     private var tabs: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: Gap.pair) {
                     ForEach(CollectionCategory.allCases, id: \.self) { tab(for: $0, proxy) }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Gap.block)
             }
             .scrollIndicators(.hidden)
+            .onAppear { proxy.scrollTo(category, anchor: .center) }
         }
     }
 
@@ -139,10 +93,10 @@ struct CollectionView: View {
         return Button {
             // 架子直接换，不做过渡：旧的那架淡出时还能点到。
             category = each
-            picked = nil
+            ringed = focus.loadout[each].id
             withAnimation(.snappy) { proxy.scrollTo(each, anchor: .center) }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Gap.tight) {
                 Text(each.title).fontWeight(isCurrent ? .semibold : .regular)
                 Text("\(owned)/\(items.count)")
                     .font(.caption.monospacedDigit())
@@ -163,116 +117,19 @@ struct CollectionView: View {
 
     // MARK: - 架子
 
-    /// 这一类的全部东西。篆模按黄铜、白铜、乌铜分开，每档从小到大；别的照目录的顺序。
-    private func shelf(onPick: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(Self.note(category)).textLevel(.detail)
-            if category == .mold {
-                ForEach([MoldMetal.brass, .silver, .black], id: \.self) { metal in
-                    Text(metal.title)
-                        .textLevel(.title)
-                        .accessibilityAddTraits(.isHeader)
-                    grid(Self.molds(of: metal), onPick)
-                }
-            } else {
-                grid(Catalog.items(in: category), onPick)
-            }
-            summary
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 24)
-    }
-
-    private func grid(_ items: [CollectionItem], _ onPick: @escaping () -> Void) -> some View {
-        let least: CGFloat = typeSize.isAccessibilitySize ? 150 : 100
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: 12, alignment: .top)], spacing: 14) {
-            ForEach(items) { item in
-                Button {
-                    picked = item
-                    withAnimation(.snappy) { onPick() }
-                } label: {
-                    tile(item)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Self.spoken(item, focus))
-                .accessibilityAddTraits(item == shown ? .isSelected : [])
-            }
-        }
-    }
-
-    private func tile(_ item: CollectionItem) -> some View {
-        let isLocked = !focus.isUnlocked(item)
-        let isInUse = focus.loadout[item.category] == item
-        return VStack(spacing: 5) {
-            Color.clear
-                .aspectRatio(1, contentMode: .fit)
-                .overlay {
-                    // 没解锁的也要看得清样子，才知道自己在攒什么。
-                    GeometryReader { ItemIcon(item: item, size: $0.size.width) }
-                        .saturation(isLocked ? 0.45 : 1)
-                        .opacity(isLocked ? 0.6 : 1)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if isLocked || isInUse {
-                        Image(systemName: isLocked ? "lock.fill" : "checkmark")
-                            .font(.caption2.bold())
-                            // 圆底大小是固定的，图标不跟着大字号长出去。
-                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                            .foregroundStyle(isLocked ? .white : .black)
-                            .frame(width: 24, height: 24)
-                            .background(isLocked ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.orange), in: .circle)
-                            .padding(6)
-                            // 勾号自带"已选中"的读屏标记，和正在看的那件混在一起。
-                            .accessibilityHidden(true)
-                    }
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(.white, lineWidth: item == shown ? 2.5 : 0)
-                }
-            Text(item.name)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(isLocked ? .secondary : .primary)
-                .multilineTextAlignment(.center)
-            if let range = item.minutes {
-                Text("\(range.lowerBound)–\(range.upperBound) 分")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
-    /// 一共攒了多少，和最近能得到的一件。
-    private var summary: some View {
-        let practice = focus.practice
-        let time = practice.minutes < 60 ? "\(practice.minutes) 分钟" : "\(practice.minutes / 60) 小时"
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("收藏 \(Catalog.all.filter(focus.isUnlocked).count)/\(Catalog.all.count) · 亲手打 \(practice.handmade) 炉 · 专注 \(time)")
-            if let next = Unlocks.next(practice), let hint = Unlocks.hint(for: next, practice) {
-                Text("\(hint)，得到「\(next.name)」")
-            } else {
-                Text("全部收齐了")
-            }
-        }
-        .textLevel(.detail)
-        .padding(.top, 6)
-        .accessibilityElement(children: .combine)
+    private var strip: some View {
+        let tally = Unlocks.tally(shown, focus.practice)
+        return RingStrip(
+            items: items, ringed: $ringed,
+            progress: focus.isUnlocked(shown) ? 1 : Double(tally.done) / Double(max(tally.goal, 1)),
+            isLocked: { !focus.isUnlocked($0) }, spoken: { Self.spoken($0, focus) }
+        )
     }
 
     private static func molds(of metal: MoldMetal) -> [CollectionItem] {
         Catalog.items(in: .mold)
             .filter { Appearance.mold($0).metal == metal }
             .sorted { ($0.minutes?.lowerBound ?? 0) < ($1.minutes?.lowerBound ?? 0) }
-    }
-
-    /// 这类东西是怎么攒出来的。
-    private static func note(_ category: CollectionCategory) -> String {
-        switch category {
-        case .mold: "进阶的图案，要先把同样大小的篆模烧熟：黄铜是基础，白铜、乌铜一档比一档难得。"
-        case .censer, .incense: "香炉和香粉，用专注的时间来换。"
-        default: "工具要亲手打香篆才能得到，快速打篆不算。"
-        }
     }
 
     private static func spoken(_ item: CollectionItem, _ focus: FocusModel) -> String {

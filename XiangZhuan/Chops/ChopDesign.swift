@@ -128,7 +128,7 @@ struct ChopExhibit: Equatable {
     enum State { case carved, blank }
 
     var id: String
-    /// 用哪一块石料，名字不同花纹就不同。同一枚每次打开都一样，再得几次也是同一块。
+    /// 用哪一块石料，名字不同花纹就不同。同一次得到的每次打开都一样，再得一次就是另一块。
     var lump: String
     var design: ChopDesign
     var grade: ChopGrade
@@ -138,10 +138,11 @@ struct ChopExhibit: Equatable {
     var note: [String]
 
     /// 得到过的一枚。
-    init?(_ earned: EarnedChop) {
+    /// - Parameter isFirst: 第一次得到的用照片上的那块料；之后每次各用一块。
+    init?(_ earned: EarnedChop, isFirst: Bool = true) {
         guard let chop = earned.chop, let grade = ChopGrade(rawValue: earned.level) else { return nil }
         (id, design, self.grade, state, note) = (earned.id, ChopDesign(chop), grade, .carved, ChopInscription.note(earned))
-        lump = "\(chop.id)/\(earned.level)"
+        lump = isFirst ? "\(chop.id)/\(earned.level)" : earned.id
     }
 
     /// 还没得到的：以后就刻这一块的石料，或者合着的锦盒。
