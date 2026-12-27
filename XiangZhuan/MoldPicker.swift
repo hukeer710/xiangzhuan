@@ -4,40 +4,49 @@ import SwiftUI
 
 /// 开始之前：挑一块篆模，再在它烧得到的范围里调时长。
 ///
-/// 模具按真实比例一字排开，越大的烧得越久，所以选大小就是选时长。
+/// 模具按真实比例一字排开，越大的烧得越久，所以选大小就是选时长。停在圈里的就是选中的。
 struct MoldPicker: View {
     @Environment(FocusModel.self) private var focus
+    /// 圈里是哪块。
+    @State private var ringed: String?
 
     var body: some View {
-        let mold = focus.loadout[.mold]
-        let choices = mold.minuteChoices
-        VStack(spacing: 14) {
-            VStack(spacing: 4) {
-                HStack(spacing: 22) {
+        let current = focus.loadout[.mold]
+        let mold = molds.first { $0.id == ringed } ?? current
+        let choices = current.minuteChoices
+        VStack(spacing: Gap.block) {
+            // 时长一行的按钮比数字高 7，这一截算在间距里。
+            VStack(spacing: Gap.pair - 7) {
+                HStack(spacing: Gap.block) {
                     step("minus", "短一点", to: focus.minutes - 5, isOn: focus.minutes > (choices.first ?? 0))
-                    Text("\(focus.minutes) 分钟")
-                        .font(.title2.monospacedDigit())
+                    Quantity("\(focus.minutes) 分钟", size: .hero)
                         .contentTransition(.numericText(value: Double(focus.minutes)))
-                        .frame(minWidth: 116)
+                        .frame(minWidth: 140)
                     step("plus", "长一点", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
                 }
-                Text(Self.caption(mold))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Text("\(mold.name) · \(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分钟").textLevel(.note)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
             }
-            strip
+            RingStrip(items: molds, ringed: $ringed) { "\($0.name)篆，\($0.minutes!.lowerBound) 到 \($0.minutes!.upperBound) 分钟" }
+        }
+        .onAppear { ringed = current.id }
+        // 在收藏柜里换了，回来时圈里也跟着换。
+        .onChange(of: current) { _, new in if ringed != new.id { ringed = new.id } }
+        .task(id: ringed) { await MoldModel.prepare(around: ringed, in: molds) }
+        .task(id: mold) {
+            // 停稳了再换，一路滑过去的不算。
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, ringed == mold.id, focus.loadout[.mold] != mold else { return }
+            withAnimation(.snappy) { focus.equip(mold) }
         }
     }
 
-    static func caption(_ mold: CollectionItem) -> String { "\(mold.name)篆 · \(measure(mold))" }
-
-    /// 多大、能烧多久。
-    static func measure(_ mold: CollectionItem) -> String {
-        let size = Appearance.mold(mold).sizeText
-        guard let range = mold.minutes else { return size }
-        return "\(size) · 能烧 \(range.lowerBound)–\(range.upperBound) 分钟"
+    /// 有了的篆模，从短到长；一样长的先黄铜，再白铜、乌铜。
+    private var molds: [CollectionItem] {
+        Catalog.items(in: .mold).filter(focus.isUnlocked).sorted {
+            ($0.minutes!.lowerBound, Appearance.mold($0).metal.rawValue, $0.id)
+                < ($1.minutes!.lowerBound, Appearance.mold($1).metal.rawValue, $1.id)
+        }
     }
 
     private func step(_ symbol: String, _ label: String, to minutes: Int, isOn: Bool) -> some View {
@@ -54,50 +63,5 @@ struct MoldPicker: View {
         .opacity(isOn ? 1 : 0.25)
         .disabled(!isOn)
         .accessibilityLabel(label)
-    }
-
-    private var strip: some View {
-        // 从短到长；一样长的先黄铜，再白铜、乌铜。
-        let molds = Catalog.items(in: .mold).filter(focus.isUnlocked).sorted {
-            ($0.minutes!.lowerBound, Appearance.mold($0).metal.rawValue, $0.id)
-                < ($1.minutes!.lowerBound, Appearance.mold($1).metal.rawValue, $1.id)
-        }
-        let current = focus.loadout[.mold]
-        return ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
-                    ForEach(molds) { mold in
-                        let pattern = Appearance.mold(mold)
-                        Button {
-                            withAnimation(.snappy) {
-                                focus.equip(mold)
-                                proxy.scrollTo(mold.id, anchor: .center)
-                            }
-                        } label: {
-                            VStack(spacing: 5) {
-                                SealFace(pattern: pattern, size: CGFloat(pattern.diameter) * 370)
-                                    .padding(4)
-                                    .overlay { Circle().stroke(.orange, lineWidth: mold == current ? 2 : 0) }
-                                    .frame(height: 74)
-                                Text(mold.name)
-                                    .font(.caption)
-                                    .foregroundStyle(mold == current ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
-                                Text("\(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(mold == current ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .id(mold.id)
-                        .accessibilityLabel("\(mold.name)篆，\(mold.minutes!.lowerBound) 到 \(mold.minutes!.upperBound) 分钟")
-                        .accessibilityAddTraits(mold == current ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-            .scrollIndicators(.hidden)
-            .defaultScrollAnchor(.center, for: .alignment)
-            .onAppear { proxy.scrollTo(current.id, anchor: .center) }
-        }
     }
 }

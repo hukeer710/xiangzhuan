@@ -179,21 +179,29 @@ final class SceneAssets {
         return m
     }
 
+    /// 印章一块表面的几张图，在后台转好。
+    struct CarvedImages: @unchecked Sendable {
+        var color, rough, normal, metal, glow: CGImage?
+        nonisolated init(_ surface: ChopSurface) {
+            (color, rough, normal, metal, glow) = (surface.color.image, surface.rough.image, surface.normal.image, surface.metal.image, surface.glow.image)
+        }
+    }
+
     /// 印章的一块表面：贴图是给它单独算的，正好铺满，不重复。
-    func carved(_ surface: ChopSurface, clearcoat: Float, clearcoatRoughness: Float) -> PhysicallyBasedMaterial {
-        func texture(_ raster: Raster, _ semantic: TextureResource.Semantic) -> MaterialParameters.Texture? {
-            guard let image = raster.image, let resource = try? TextureResource(image: image, options: .init(semantic: semantic)) else { return nil }
+    func carved(_ surface: CarvedImages, clearcoat: Float, clearcoatRoughness: Float) async -> PhysicallyBasedMaterial {
+        func texture(_ image: CGImage?, _ semantic: TextureResource.Semantic) async -> MaterialParameters.Texture? {
+            guard let image, let resource = try? await TextureResource(image: image, options: .init(semantic: semantic)) else { return nil }
             let d = MTLSamplerDescriptor()
             (d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy) = (.linear, .linear, .linear, 8)
             (d.sAddressMode, d.tAddressMode) = (.clampToEdge, .clampToEdge)
             return .init(resource, sampler: .init(d))
         }
         var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(tint: .white, texture: texture(surface.color, .color))
-        m.roughness = .init(scale: 1, texture: texture(surface.rough, .raw))
-        m.metallic = .init(scale: 1, texture: texture(surface.metal, .raw))
-        if let normal = texture(surface.normal, .normal) { m.normal = .init(texture: normal) }
-        m.emissiveColor = .init(texture: texture(surface.glow, .color))
+        m.baseColor = .init(tint: .white, texture: await texture(surface.color, .color))
+        m.roughness = .init(scale: 1, texture: await texture(surface.rough, .raw))
+        m.metallic = .init(scale: 1, texture: await texture(surface.metal, .raw))
+        if let normal = await texture(surface.normal, .normal) { m.normal = .init(texture: normal) }
+        m.emissiveColor = .init(texture: await texture(surface.glow, .color))
         m.emissiveIntensity = 1
         m.clearcoat = .init(floatLiteral: clearcoat)
         m.clearcoatRoughness = .init(floatLiteral: clearcoatRoughness)
@@ -253,7 +261,11 @@ extension Raster {
 
 extension SurfaceMesh {
     /// 转成 RealityKit 的网格。
-    @MainActor func resource(name: String = "surface") -> MeshResource? {
+    @MainActor func resource(name: String = "surface") -> MeshResource? { try? MeshResource.generate(from: [descriptor(name)]) }
+    /// 同上，在后台做。
+    func bake(name: String = "surface") async -> MeshResource? { try? await MeshResource(from: [descriptor(name)]) }
+
+    private func descriptor(_ name: String) -> MeshDescriptor {
         var d = MeshDescriptor(name: name)
         d.positions = .init(positions)
         d.normals = .init(normals)
@@ -261,7 +273,7 @@ extension SurfaceMesh {
         d.bitangents = .init(bitangents)
         d.textureCoordinates = .init(uvs)
         d.primitives = .triangles(indices)
-        return try? MeshResource.generate(from: [d])
+        return d
     }
 }
 

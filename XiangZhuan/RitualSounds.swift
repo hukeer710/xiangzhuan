@@ -39,6 +39,14 @@ final class RitualSounds {
             loops[step] = loop
         }
         tap = SoundBank.load("knock")
+        // 第一次打开音频要一两百毫秒，先在后台打开，手碰到灰时就不用等。
+        Task.detached(priority: .userInitiated) { try? Self.openSession() }
+    }
+
+    /// 不打断别的 App 的音乐；静音键打开时不出声。
+    nonisolated private static func openSession() throws {
+        try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+        try AVAudioSession.sharedInstance().setActive(true)
     }
 
     /// 每帧调用。`effort` 是手的快慢，0 = 停着。
@@ -79,9 +87,7 @@ final class RitualSounds {
     private func start() -> Bool {
         if engine.isRunning { return true }
         do {
-            // 不打断别的 App 的音乐；静音键打开时不出声。
-            try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-            try AVAudioSession.sharedInstance().setActive(true)
+            try Self.openSession()
             prepare()
             try engine.start()
             loops.values.forEach { $0.restart() }

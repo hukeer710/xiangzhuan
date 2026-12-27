@@ -1,4 +1,5 @@
 import simd
+import Synchronization
 
 /// 篆模的图案。每一种都是一笔走完、不分叉的线，香才能从头烧到尾。
 ///
@@ -86,8 +87,16 @@ public enum SealPattern: String, CaseIterable, Sendable {
 
     public var outline: MoldOutline { .init(half: SIMD2(repeating: diameter / 2), corner: diameter / 2) }
 
-    /// 香篆的走线，第一个点是起头（点火处）。
+    /// 香篆的走线，第一个点是起头（点火处）。算过的留着：小图标、模具、香粉都要用。
     public var path: IncensePath {
+        if let ready = Self.paths.withLock({ $0[self] }) { return ready }
+        let made = drawnPath
+        Self.paths.withLock { $0[self] = made }
+        return made
+    }
+    private static let paths = Mutex<[SealPattern: IncensePath]>([:])
+
+    private var drawnPath: IncensePath {
         // 外圈留出立边和一点板面。
         let reach = diameter / 2 - 0.0052 - strokeWidth / 2
         let (extent, text) = drawing

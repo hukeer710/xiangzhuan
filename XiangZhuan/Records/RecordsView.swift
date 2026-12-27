@@ -6,8 +6,6 @@ import SwiftUI
 /// 在月历上点一天，下面就只列那天的；再点一次恢复全部。
 struct RecordsView: View {
     @Query(sort: \FocusRecord.endedAt, order: .reverse) private var records: [FocusRecord]
-    @Query(sort: \ChopRecord.earnedAt, order: .reverse) private var chops: [ChopRecord]
-    @Environment(FocusModel.self) private var focus
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State private var selectedDay: Date?
@@ -19,7 +17,9 @@ struct RecordsView: View {
         NavigationStack {
             List {
                 Section {
-                    HStack {
+                    // 字调得很大时一行放不下三个数字，竖着排。
+                    let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Gap.block)) : AnyLayout(HStackLayout())
+                    row {
                         StatCell(value: "\(stats.completedToday)", unit: "炉", label: "今天")
                         StatCell(value: "\(stats.streakDays)", unit: "天", label: "连续")
                         let total = Self.duration(stats.focusedTotal)
@@ -41,47 +41,49 @@ struct RecordsView: View {
                     }
                 }
 
-                Section { bookLink }
-
                 if let selectedDay {
                     Section {
                         if let group = groups.first(where: { $0.day == selectedDay }) {
                             rows(group.records)
                         } else {
-                            Text("这天没有记录").foregroundStyle(.secondary)
+                            Text("这天没有记录").textLevel(.note)
                         }
                     } header: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(Self.dayTitle(selectedDay))
-                                Spacer()
-                                Button("显示全部") { self.selectedDay = nil }
-                                    .font(.footnote)
-                                    .tint(.orange)
-                            }
-                            if let group = groups.first(where: { $0.day == selectedDay }) {
-                                Text(Self.dayTotal(group.records)).font(.footnote)
-                            }
+                        HStack {
+                            Text(Self.dayTitle(selectedDay)).fontWeight(.medium)
+                            Spacer()
+                            Button("显示全部") { self.selectedDay = nil }
+                                .tint(.orange)
                         }
+                        .font(TextLevel.note.font)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Gap.pair, bottom: Gap.pair, trailing: Gap.pair))
                     }
                 } else {
                     ForEach(groups, id: \.day) { group in
                         Section {
                             rows(group.records)
                         } header: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(Self.dayTitle(group.day))
-                                Text(Self.dayTotal(group.records)).font(.footnote)
+                            HStack {
+                                Text(Self.dayTitle(group.day)).fontWeight(.medium)
+                                Spacer()
+                                Text(Self.dayTotal(group.records)).fontWeight(.regular)
                             }
+                            // 日子只是分组，比每一炉的名字轻。
+                            .font(TextLevel.note.font)
+                            .foregroundStyle(.secondary)
+                            .inked(15)
+                            .listRowInsets(EdgeInsets(top: 0, leading: Gap.pair, bottom: Gap.pair, trailing: Gap.pair))
                             .accessibilityElement(children: .combine)
                         }
                     }
                 }
             }
-            .navigationDestination(for: ChopBookLink.self) { _ in ChopBookView() }
+            .listSectionSpacing(Gap.block)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            .contentMargins(.horizontal, Gap.block, for: .scrollContent)
+            .contentMargins(.top, 0, for: .scrollContent)
             .navigationDestination(for: FocusRecord.self) { RecordDetailView(record: $0) }
             .navigationTitle("专注记录")
-            .onAppear { focus.reviewChops() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -91,54 +93,17 @@ struct RecordsView: View {
         }
     }
 
-    /// 印谱的入口：最近得到的三枚，和一共得到几枚。
-    private var bookLink: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return NavigationLink(value: ChopBookLink()) {
-            layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("印谱")
-                    Text(Self.bookCount(chops.map(\.earned)))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                HStack(spacing: 12) {
-                    if focus.hasUnseenChops {
-                        Text("新").font(.caption.bold()).fixedSize().padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
-                    }
-                    ForEach(chops.prefix(3)) { record in
-                        if let chop = record.earned.chop {
-                            ChopPrint(chop: chop, level: record.level, size: 28)
-                                .padding(4)
-                                .background(Color.xuan, in: .rect(cornerRadius: 6))
-                        }
-                    }
-                }
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    /// 有日子的年年有新的，不算在 15 枚里。
-    private static func bookCount(_ earned: [EarnedChop]) -> String {
-        let dated = Set(earned.filter { $0.chop?.category.isDated == true }.map(\.issueID)).count
-        let permanent = Set(earned.map(\.issueID)).count - dated
-        return "\(permanent) / \(ChopBook.all.count) 枚" + (dated > 0 ? "，月令节令 \(dated) 枚" : "")
-    }
-
     private func rows(_ records: [FocusRecord]) -> some View {
         ForEach(records) { record in
             NavigationLink(value: record) { RecordRow(record: record) }
         }
     }
 
-    /// 这天烧完了几炉、一共多久。和上面的累计一样，熄灭的不算。
+    /// 这天一共多久。只烧完一炉的不用再加。和上面的累计一样，熄灭的不算。
     private static func dayTotal(_ records: [FocusRecord]) -> String {
         let completed = records.map(\.result).filter { $0.outcome == .completed }
-        guard !completed.isEmpty else { return "没有烧完的香" }
-        return "烧完 \(completed.count) 炉 · 专注 \(RecordText.duration(completed.reduce(0) { $0 + $1.burnedDuration }))"
+        guard completed.count > 1 else { return "" }
+        return RecordText.duration(completed.reduce(0) { $0 + $1.burnedDuration })
     }
 
     /// 不到一小时显示分钟，否则显示一位小数的小时数，比如 2.5 小时。
@@ -155,20 +120,18 @@ struct RecordsView: View {
     }
 }
 
-private struct ChopBookLink: Hashable {}
-
 private struct StatCell: View {
     var value: String
     var unit: String
     var label: String
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value).font(.title.bold().monospacedDigit())
-                Text(unit).font(.footnote).foregroundStyle(.secondary)
-            }
-            Text(label).font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: Gap.pair) {
+            Quantity("\(value) \(unit)", size: .stat)
+            // 字很大时缩一点，数字不拆成两行。
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            Text(label).textLevel(.detail).lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -186,26 +149,19 @@ private struct RecordRow: View {
         // 字很大时一行放不下左右两边，改成上下排。
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: Gap.pair))
         layout {
             icon
                 .saturation(completed ? 1 : 0.4)
                 .opacity(completed ? 1 : 0.6)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(RecordText.title(record))
-                Text(caption(result))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Gap.tight) {
+                Text(RecordText.title(record)).font(TextLevel.name.font).foregroundStyle(completed ? .primary : .secondary).inked(17)
+                Text(caption(result)).textLevel(.detail)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                Text(RecordText.burned(result))
-                    .monospacedDigit()
-                    .accessibilityLabel(RecordText.spokenBurned(result))
-                    .foregroundStyle(completed ? .primary : .secondary)
-                OutcomeLabel(outcome: result.outcome)
-                    .font(.caption)
-            }
+            // 灭了的整行是灰的，写着"12 / 25 分钟"，不用再说一遍。
+            Quantity(RecordText.burned(result), isMuted: !completed)
+                .accessibilityLabel("\(RecordText.spokenBurned(result))，\(completed ? "烧完了" : "香灭了")")
         }
         .accessibilityElement(children: .combine)
     }
@@ -234,7 +190,7 @@ struct OutcomeLabel: View {
 
     var body: some View {
         let completed = outcome == .completed
-        HStack(spacing: 4) {
+        HStack(spacing: Gap.tight) {
             Image(systemName: completed ? "flame.fill" : "smoke")
                 .accessibilityHidden(true)
             Text(completed ? "烧完了" : "香灭了")

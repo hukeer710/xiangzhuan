@@ -1,3 +1,4 @@
+import FocusEngine
 import IncenseGeometry
 import RealityKit
 import SwiftUI
@@ -7,21 +8,64 @@ import UIKit
 @MainActor
 enum MoldModel {
     /// 板厚。香粉要填到和板面平齐，所以比粉脊略高一点。
-    static let thickness: Float = 0.0032
+    nonisolated static let thickness: Float = 0.0032
     /// 外沿立边的总高。
-    static let borderHeight: Float = 0.0054
+    nonisolated static let borderHeight: Float = 0.0054
 
-    /// 返回（整块模具, 其中可以旋下来的提柄）。
-    static func make(_ pattern: SealPattern, path: IncensePath, assets: SceneAssets) -> (mold: Entity, grip: Entity) {
+    /// 板和立边的网格。算一块要两三百毫秒，在后台算好留着，首页和收藏柜共用。
+    private struct Meshes: @unchecked Sendable {
+        var plate, rim: Baked?
+    }
+    /// 做好的网格，和它的底面在哪儿。
+    struct Baked: @unchecked Sendable {
+        var mesh: MeshResource
+        var bottom: Float
+    }
+    private static var ready: [SealPattern: Meshes] = [:]
+    private static var working: [SealPattern: Task<Meshes, Never>] = [:]
+
+    static func isReady(_ pattern: SealPattern) -> Bool { ready[pattern] != nil }
+
+    /// 在后台把网格算好，之后 `make` 就不会卡住画面。
+    static func prepare(_ pattern: SealPattern) async {
+        guard ready[pattern] == nil else { return }
+        let task = working[pattern] ?? Task.detached(priority: .userInitiated) {
+            let (plate, rim) = outlines(pattern)
+            async let a = bake(plate, depth: thickness, chamfer: 0.00028)
+            async let b = bake(rim, depth: borderHeight, chamfer: 0.0006)
+            return await Meshes(plate: a, rim: b)
+        }
+        working[pattern] = task
+        ready[pattern] = await task.value
+        working[pattern] = nil
+    }
+
+    /// 圈里这块和两边各两块都先算好，滑过去就能看。
+    static func prepare(around id: String?, in items: [CollectionItem]) async {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].category == .mold else { return }
+        for step in [0, 1, -1, 2, -2] where items.indices.contains(i + step) {
+            guard !Task.isCancelled else { return }
+            await prepare(Appearance.mold(items[i + step]))
+        }
+    }
+
+    /// 板和立边从上面看的轮廓，毫米。
+    nonisolated private static func outlines(_ pattern: SealPattern) -> (plate: Path, rim: Path) {
         // 俯视的 (x, z) → 挤出用的 (x, y)：挤出后绕 x 轴转 -90°，y 朝里。用毫米算，曲线才够细。
         func flat(_ p: SIMD2<Float>) -> CGPoint { CGPoint(x: Double(p.x) * 1000, y: Double(-p.y) * 1000) }
         let line = CGMutablePath()
-        line.addLines(between: path.points.map(flat))
+        line.addLines(between: pattern.path.points.map(flat))
         let slot = line.copy(strokingWithWidth: CGFloat(pattern.slotWidth) * 1000, lineCap: .round, lineJoin: .round, miterLimit: 2)
             .flattened(threshold: 0.03)
         let radius = CGFloat(pattern.diameter) * 500
-        let plate = circle(radius).subtracting(slot.normalized(using: .winding), using: .winding)
+        // 比立边小一点：一样大的话，侧面两层贴在一起会闪。
+        let plate = circle(radius - 0.4).subtracting(slot.normalized(using: .winding), using: .winding)
+        // 外沿一道立边，香粉不会洒出去，也好用手拿。
+        return (Path(plate), Path(circle(radius).subtracting(circle(radius - 2.2), using: .winding)))
+    }
 
+    /// 返回（整块模具, 其中可以旋下来的提柄）。
+    static func make(_ pattern: SealPattern, assets: SceneAssets) -> (mold: Entity, grip: Entity) {
         var material = switch pattern.metal {
         // 板面平，太光滑就只照出头顶的暗处；磨毛一点才亮，浅色的香粉落上去才看得清。
         case .brass: assets.surface("brass", metallic: 1, roughness: 1.5, tile: [9, 9])
@@ -37,10 +81,14 @@ enum MoldModel {
         let trim = pattern.metal == .black ? assets.surface("brass", tint: ToolKit.silverTint, usesColorMap: false, metallic: 1, roughness: 0.85, tile: [9, 9]) : material
 
         let mold = Entity()
-        mold.addChild(extrude(Path(plate), depth: thickness, chamfer: 0.00028, material))
-        // 外沿一道立边，香粉不会洒出去，也好用手拿。
-        let rim = circle(radius).subtracting(circle(radius - 2.2), using: .winding)
-        mold.addChild(extrude(Path(rim), depth: borderHeight, chamfer: 0.0006, trim))
+        if let meshes = ready[pattern] {
+            if let plate = meshes.plate { mold.addChild(place(plate, material)) }
+            if let rim = meshes.rim { mold.addChild(place(rim, trim)) }
+        } else {
+            let (plate, rim) = outlines(pattern)
+            mold.addChild(extrude(plate, depth: thickness, chamfer: 0.00028, material))
+            mold.addChild(extrude(rim, depth: borderHeight, chamfer: 0.0006, trim))
+        }
 
         let grip = post(height: 0.026 + pattern.diameter * 0.07, pattern.metal, trim, assets)
         grip.position.y = thickness
@@ -71,7 +119,7 @@ enum MoldModel {
     }
 
     /// 毫米。
-    private static func circle(_ r: CGFloat) -> CGPath {
+    nonisolated private static func circle(_ r: CGFloat) -> CGPath {
         let path = CGMutablePath()
         let n = 240
         path.addLines(between: (0..<n).map { let a = CGFloat($0) / CGFloat(n) * 2 * .pi; return CGPoint(x: cos(a) * r, y: sin(a) * r) })
@@ -81,32 +129,58 @@ enum MoldModel {
 
     /// - Parameter crown: 平面微微鼓起的程度。平得像玻璃的铜片只反一种光，稍微鼓一点才有明暗过渡。
     static func extrude(_ path: Path, depth: Float, chamfer: Float, crown: Float = 0, _ material: PhysicallyBasedMaterial) -> Entity {
+        guard let mesh = try? MeshResource(extruding: path, extrusionOptions: options(depth, chamfer)),
+              let flat = try? MeshResource.generate(from: planarUV(mesh.contents, mesh.bounds, crown: crown)) else { return Entity() }
+        return place(Baked(mesh: flat, bottom: mesh.bounds.min.z), material)
+    }
+
+    /// 和 `extrude` 一样，在后台算。
+    nonisolated static func bake(_ path: Path, depth: Float, chamfer: Float, crown: Float = 0) async -> Baked? {
+        guard let mesh = try? await MeshResource(extruding: path, extrusionOptions: options(depth, chamfer)) else { return nil }
+        let raw = await MainActor.run { Raw(contents: mesh.contents, bounds: mesh.bounds) }
+        nonisolated(unsafe) let flat = planarUV(raw.contents, raw.bounds, crown: crown)
+        return (try? await MeshResource(from: flat)).map { Baked(mesh: $0, bottom: raw.bounds.min.z) }
+    }
+    /// 网格的内容只能在主线程上取出来，取出来以后就只有这里在用。
+    private struct Raw: @unchecked Sendable {
+        var contents: MeshResource.Contents, bounds: BoundingBox
+    }
+
+    nonisolated private static func options(_ depth: Float, _ chamfer: Float) -> MeshResource.ShapeExtrusionOptions {
         var options = MeshResource.ShapeExtrusionOptions()
         options.extrusionMethod = .linear(depth: depth * 1000)
         options.chamferRadius = chamfer * 1000
         options.chamferMode = .both
         // 轮廓已经全部化成短直线。
         options.boundaryResolution = .uniformSegmentsPerSpan(segmentCount: 1)
-        guard let mesh = try? MeshResource(extruding: path, extrusionOptions: options), let flat = planarUV(mesh, crown: crown) else { return Entity() }
+        return options
+    }
+
+    /// 毫米换回米，放平。
+    static func place(_ baked: Baked, _ material: PhysicallyBasedMaterial) -> Entity {
         let holder = Entity()
-        let model = ModelEntity(mesh: flat, materials: [material])
+        let model = ModelEntity(mesh: baked.mesh, materials: [material])
         model.scale = SIMD3(repeating: 0.001)
         model.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
         // 挤出后前后居中，抬到底面贴着 y = 0。
-        model.position.y = -mesh.bounds.min.z * 0.001
+        model.position.y = -baked.bottom * 0.001
         holder.addChild(model)
         return holder
     }
 
     /// 贴图坐标改成俯视投影：0.1 米一格，板面、边框、槽壁上的纹理才接得上。
-    private static func planarUV(_ mesh: MeshResource, crown: Float) -> MeshResource? {
-        var contents = mesh.contents
-        let middle = mesh.bounds.center, half = max(mesh.bounds.extents.x, mesh.bounds.extents.y) / 2
+    nonisolated private static func planarUV(_ mesh: MeshResource.Contents, _ bounds: BoundingBox, crown: Float) -> MeshResource.Contents {
+        var contents = mesh
+        let middle = bounds.center, half = max(bounds.extents.x, bounds.extents.y) / 2
         contents.models = MeshModelCollection(contents.models.map { model in
             var model = model
             model.parts = MeshPartCollection(model.parts.map { part in
                 var part = part
-                let normals = outward(part)
+                var normals = outward(part)
+                if let ready = normals, let fixed = level(part, ready, middle: middle.z) {
+                    normals = fixed.normals
+                    part.triangleIndices = MeshBuffer(fixed.corners)
+                }
                 if let normals { part.normals = MeshBuffers.Normals(normals) }
                 part.textureCoordinates = MeshBuffers.TextureCoordinates(part.positions.enumerated().map { i, p in
                     // 竖直的面加上高度，免得拉成条纹。
@@ -125,11 +199,26 @@ enum MoldModel {
             })
             return model
         })
-        return try? MeshResource.generate(from: contents)
+        return contents
+    }
+
+    /// 切板面时偶尔有几个小三角形翻了面，照不到光，是黑的。上面的一律朝上，下面的一律朝下。
+    nonisolated private static func level(_ part: MeshResource.Part, _ old: [SIMD3<Float>], middle: Float) -> (normals: [SIMD3<Float>], corners: [UInt32])? {
+        guard var corners = part.triangleIndices.map({ Array($0) }) else { return nil }
+        let points = Array(part.positions)
+        var normals = old
+        let isFlat = old.map { abs($0.z) > 0.95 }
+        for i in normals.indices where isFlat[i] { normals[i] = [0, 0, points[i].z > middle ? 1 : -1] }
+        for i in stride(from: 0, to: corners.count - 2, by: 3) {
+            let (a, b, c) = (Int(corners[i]), Int(corners[i + 1]), Int(corners[i + 2]))
+            guard isFlat[a], isFlat[b], isFlat[c] else { continue }
+            if simd_cross(points[b] - points[a], points[c] - points[a]).z * normals[a].z < 0 { corners.swapAt(i + 1, i + 2) }
+        }
+        return (normals, corners)
     }
 
     /// 挤出来的底面，三角形朝外、法线却朝里，照着灯也是黑的。把和三角形相反的法线翻过来。
-    private static func outward(_ part: MeshResource.Part) -> [SIMD3<Float>]? {
+    nonisolated private static func outward(_ part: MeshResource.Part) -> [SIMD3<Float>]? {
         guard var normals = part.normals.map({ Array($0) }) else { return nil }
         guard let corners = part.triangleIndices.map({ Array($0) }) else { return normals }
         let points = Array(part.positions)

@@ -127,21 +127,35 @@ public struct ChopSolid: Sendable {
     }
 
     /// 锦盒：盒盖和盒身之间一道缝，前面一条带子，别着一根骨签。
-    private func casket(_ p: SIMD3<Float>) -> Float {
+    private func casket(_ p: SIMD3<Float>) -> Float { min(wrapped(p), Self.pin(p, half.y)) }
+
+    /// 蒙着布的盒子和带子，不算骨签。
+    private func wrapped(_ p: SIMD3<Float>) -> Float {
         var d = box(p)
         let seam = p.y - Self.seam
         d += 0.55 * exp(-seam * seam / 0.09)
         if p.z > half.y - 2 { d -= 0.45 * Self.ribbon(p) }
-        return Self.blend(d, Self.pin(p, half.y), 0.3)
+        return d
     }
     static let seam: Float = 14
-    /// 前面的带子：从盒盖垂到骨签下面一点。
-    static func ribbon(_ p: SIMD3<Float>) -> Float { smooth(2.5, 2.1, abs(p.x)) * smooth(9.0, 9.4, p.y) }
+    /// 前面的带子：从盒盖的边上垂到骨签下面一点。
+    static func ribbon(_ p: SIMD3<Float>) -> Float { smooth(2.5, 2.1, abs(p.x)) * smooth(9.0, 9.4, p.y) * smooth(19.9, 19.6, p.y) }
     /// 锦盒的大小是固定的，织锦的花要对着正中排。
     public static let casketHalf = SIMD2<Float>(15, 12.5)
     static func pin(_ p: SIMD3<Float>, _ front: Float) -> Float {
         let q = p - [min(max(p.x, -4.2), 4.2), seam - 2.4, front + 1.0]
         return simd_length(q) - 0.95 + 0.012 * p.x * p.x
+    }
+    /// 骨签单独展开，边才光滑：u 绕一圈，v 从一头到另一头。
+    private static func pinPoint(_ u: Float, _ v: Float, _ front: Float) -> SIMD3<Float> {
+        let x = 4.86 * sin((v * 2 - 1) * .pi / 2), a = u * 2 * .pi, d = SIMD3<Float>(0, cos(a), sin(a))
+        let middle = SIMD3<Float>(x, seam - 2.4, front + 1.0)
+        var near: Float = 0, far: Float = 1.5
+        for _ in 0..<20 {
+            let r = (near + far) / 2
+            if pin(middle + d * r, front) < 0 { near = r } else { far = r }
+        }
+        return middle + d * near
     }
 
     static let strapRadius: Float = 7.9
@@ -180,15 +194,16 @@ public struct ChopSolid: Sendable {
                 let a = min((y - up) / r, .pi / 2)
                 return [edge.x - out.x * r * (1 - cos(a)), up + r * sin(a), edge.y - out.y * r * (1 - cos(a))]
             }
-            // 锦盒的面上有带子和骨签，贴上去。
+            // 锦盒的面上有带子和缝，贴上去。
             let isDressed = form == .casket
             let wall: @Sendable (Float, Float) -> SIMD3<Float> = { s, v in
                 let p = face(s, v)
                 guard isDressed else { return p }
-                guard p.z > h.y - 0.01 else { return solid.settle(p, 6) }
-                // 正面从外往里找，骨签的边才齐。
-                var q = p + [0, 0, 2.6]
-                for _ in 0..<40 { q.z -= solid.distance(q) * 0.8 }
+                // 只顺着盒面朝外的方向挪，带子的边才是直的。
+                let e: Float = 0.02
+                let out = simd_normalize(SIMD3(solid.box(p + [e, 0, 0]) - solid.box(p - [e, 0, 0]), solid.box(p + [0, e, 0]) - solid.box(p - [0, e, 0]), solid.box(p + [0, 0, e]) - solid.box(p - [0, 0, e])))
+                var q = p
+                for _ in 0..<10 { q -= out * solid.wrapped(q) * 0.8 }
                 return q
             }
             let front = straight.x + arc
@@ -203,6 +218,7 @@ public struct ChopSolid: Sendable {
                     return [p.x, solid.body + solid.spray.height(p), p.y]
                 })
             } else if form == .plain || form == .casket {
+                if isDressed { list.append(Chart(columns: 28, rows: 72, width: 128, height: 512, point: { u, v in Self.pinPoint(u, v, h.y) }, isSculpted: true)) }
                 list.append(Chart(columns: 40, rows: 40, width: 512, height: 512) { u, v in [(u * 2 - 1) * flat.x, solid.body, (1 - v * 2) * flat.y] })
             } else {
                 list.append(Chart(columns: 110, rows: 110, width: 768, height: 768) { u, v in

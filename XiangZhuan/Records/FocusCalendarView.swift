@@ -12,7 +12,8 @@ struct FocusCalendarView: View {
 
     var body: some View {
         let month = FocusMonth(containing: shownDate, results: results, calendar: calendar)
-        VStack(spacing: 12) {
+        VStack(spacing: Gap.block - 12) {
+            // 翻页键高 44，月份只有 20，多出来的 12 已经算在间距里。
             header(month)
             // 不能用 LazyVGrid：它在列表里报的高度会来回变，列表停不下来，一打开就崩溃。
             Grid(horizontalSpacing: 0, verticalSpacing: 4) {
@@ -53,16 +54,11 @@ struct FocusCalendarView: View {
             pageButton("上个月", systemImage: "chevron.left", to: month.start.addingTimeInterval(-1))
                 .disabled(!results.contains { $0.endedAt < month.start })
             Spacer()
-            VStack(spacing: 2) {
-                Text(month.start.formatted(.dateTime.year().month(.wide)))
-                    .font(.headline)
-                Text(month.focusedDays > 0 ? "专注了 \(month.focusedDays) 天" : "这个月还没有烧完的香")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .multilineTextAlignment(.center)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            Text(month.start.formatted(.dateTime.year().month(.wide)))
+                .textLevel(.title)
+                .multilineTextAlignment(.center)
+                .accessibilityValue(month.focusedDays > 0 ? "专注了 \(month.focusedDays) 天" : "这个月还没有烧完的香")
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             pageButton("下个月", systemImage: "chevron.right", to: month.end)
                 .disabled(month.end > .now)

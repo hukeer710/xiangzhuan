@@ -14,12 +14,20 @@ final class ItemStage: RenderedStage {
     private let pose = Entity()
     private let spinner = Entity()
     private let ibl = Entity()
+    private let lamp = Entity()
+    private var desk = Entity()
     private var assets: SceneAssets?
     /// 做一件要一会儿，同一类里来回看时不重做。
     private var built: [String: Entity] = [:]
     private var shown: (item: CollectionItem, loadout: Loadout)?
-    private var axis = SIMD3<Float>(0, 1, 0)
     private var angle: Float = 0
+    /// 翻过来多少。
+    private var tip: Float = 0
+    /// 怎么翻：平放的一块对着人翻，长工具绕着柄翻，炉和盘不翻。
+    private enum Flip { case none, over, along }
+    private var flip = Flip.none
+    /// 一半的长宽高，翻的时候要抬起来多少按它算。
+    private var half = SIMD3<Float>()
     /// 刚摆上来时还差多少角度没转到位。
     private var settling: Float = 0
     var reducesMotion = false
@@ -28,18 +36,15 @@ final class ItemStage: RenderedStage {
     /// 转到位就不用再画了。
     var pace: RenderPace { settling != 0 ? .lively : .still }
 
-    /// 展台的宽高比。
-    private var aspect: Float = 1.6 { didSet { if aspect != oldValue { fit() } } }
+    private var aspect: Float = 0.46 { didSet { if aspect != oldValue { fit() } } }
     func resized(aspect: Float) { self.aspect = aspect }
-
-    private static let distance: Float = 1
-    private static let fieldOfView: Float = 24
+    /// 画面里没被文字挡住的那一段。
+    var clear: ClosedRange<CGFloat> = 0.12...0.55 { didSet { if clear != oldValue { fit() } } }
 
     init() {
         camera.camera.fieldOfViewOrientation = .vertical
-        camera.camera.fieldOfViewInDegrees = Self.fieldOfView
+        camera.camera.fieldOfViewInDegrees = 22
         camera.camera.near = 0.05
-        camera.position = [0, 0, Self.distance]
         pose.addChild(spinner)
         root.addChild(pose)
     }
@@ -48,10 +53,11 @@ final class ItemStage: RenderedStage {
         guard self.assets == nil else { return }
         self.assets = assets
         if let environment = assets.environment {
-            ibl.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.3))
+            var around = ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.3)
+            around.inheritsRotation = true
+            ibl.components.set(around)
         }
         root.addChild(ibl)
-        let lamp = Entity()
         var light = SpotLightComponent(
             color: UIColor(red: 1, green: 0.90, blue: 0.78, alpha: 1),
             intensity: 6200, innerAngleInDegrees: 16, outerAngleInDegrees: 40, attenuationRadius: 4
@@ -59,8 +65,14 @@ final class ItemStage: RenderedStage {
         light.attenuationFalloffExponent = 2
         lamp.components.set(light)
         lamp.components.set(SpotLightComponent.Shadow())
-        lamp.look(at: .zero, from: [-0.55, 0.75, 0.62], relativeTo: nil)
         root.addChild(lamp)
+        desk = Studio.tabletop(assets)
+        root.addChild(desk)
+        // 桌面的反光不跟着镜头转。
+        if let environment = assets.environment {
+            desk.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.3))
+        }
+        Studio.receiveEnvironment(desk, from: desk)
         if let shown { place(shown.item, shown.loadout) }
     }
 
@@ -69,14 +81,15 @@ final class ItemStage: RenderedStage {
         if let shown, shown.item == item, item.category != .incense || shown.loadout == loadout { return }
         if shown?.item.category != item.category || item.category == .incense { built = [:] }
         shown = (item, loadout)
-        angle = 0
+        (angle, tip) = (0, 0)
         settling = reducesMotion ? 0 : -0.5
         place(item, loadout)
     }
 
-    /// 手指横着拖了多远（屏幕点数）。
-    func turn(by points: CGFloat) {
-        angle += Float(points) * 0.011
+    /// 手指拖了多远（屏幕点数）：横着转，竖着翻。
+    func turn(by move: CGSize) {
+        angle += Float(move.width) * 0.011
+        if flip != .none { tip += Float(move.height) * 0.011 }
         orient()
     }
 
@@ -89,12 +102,27 @@ final class ItemStage: RenderedStage {
     }
 
     private func orient() {
-        spinner.orientation = simd_quatf(angle: angle + settling, axis: axis)
+        let turn = simd_quatf(angle: base + angle + settling, axis: [0, 1, 0]), over = simd_quatf(angle: tip, axis: [1, 0, 0])
+        let pose = flip == .over ? over * turn : turn * over
+        spinner.orientation = pose
+        // 翻的时候要拿起来，最低的一点刚好挨着桌面。镜头跟着它走，所以动的是桌子，东西一直在画面正中。
+        let up = pose.inverse.act([0, 1, 0])
+        let reach = flip == .along ? simd_dot(abs(up), half) : abs(up.y) * half.y + simd_length(SIMD2(up.x, up.z)) * half.x
+        spinner.position.y = half.y
+        desk.position.y = (half.y - reach) * self.pose.scale.y
         onChange()
     }
 
     private func place(_ item: CollectionItem, _ loadout: Loadout) {
         guard let assets else { return }
+        // 篆模先在后台算好再摆上来，期间留着上一件。
+        if item.category == .mold, case let mold = Appearance.mold(item), !MoldModel.isReady(mold) {
+            Task {
+                await MoldModel.prepare(mold)
+                if let shown, shown.item == item { place(item, shown.loadout) }
+            }
+            return
+        }
         let model = built[item.id] ?? Self.make(item, loadout, assets)
         built[item.id] = model
         for old in Array(spinner.children) { old.removeFromParent() }
@@ -110,9 +138,7 @@ final class ItemStage: RenderedStage {
         let model = Entity()
         switch item.category {
         case .mold:
-            model.addChild(MoldModel.make(look.mold, path: look.mold.path, assets: assets).mold)
-            // 底下垫一层灰，镂空的图案才显得出来。
-            model.addChild(ash(assets, radius: look.mold.diameter / 2 - 0.001))
+            model.addChild(MoldModel.make(look.mold, assets: assets).mold)
         case .censer:
             model.addChild(CenserModels.make(look.censer, assets: assets))
             model.addChild(ash(assets))
@@ -149,95 +175,97 @@ final class ItemStage: RenderedStage {
 
     // MARK: - 摆姿势
 
-    /// 炉、盘、模具绕竖轴转，镜头从上方看；工具斜着拿，绕着柄转。
+    /// 东西平放在桌上，绕竖轴转；镜头从上方看。长工具斜着放，干活的那一头在中间。
     private func fit() {
         guard let item = shown?.item, let model = spinner.children.first else { return }
-        spinner.orientation = simd_quatf()
+        spinner.transform = .identity
         pose.transform = .identity
-        model.position = .zero
-        let box = model.visualBounds(relativeTo: spinner)
-        let height = 2 * Self.distance * tan(Self.fieldOfView / 2 * .pi / 180), width = height * aspect
-
-        let slope: Float = 0.62
-        let along = SIMD3<Float>(cos(slope), sin(slope), 0), back = SIMD3<Float>(0, 0, 1)
-        var center = box.center
-        let turn: simd_quatf
-        var scale: Float
+        model.transform = .identity
+        // 放大到差不多一样大，影子才不会糊。
+        let size: Float = 0.34
+        let degrees: Float
+        var points: [SIMD3<Float>]
+        let rest: Float = 0.0004
+        base = 0
         switch item.category {
         case .mold, .censer, .incense, .turntable:
-            axis = [0, 1, 0]
-            let elevation: Float = switch item.category {
+            degrees = switch item.category {
             case .mold: 64
             case .incense: 58
             case .turntable: 40
-            default: 27
+            default: 34
             }
-            let e = elevation * .pi / 180
-            turn = simd_quatf(angle: e, axis: [1, 0, 0])
-            // 转起来也不能出画，所以宽度按转一圈扫过的圆算。
-            var across = max(box.extents.x, box.extents.z), tall = box.extents.y
-            if item.category == .incense {
-                // 看的是香粉，炉子只露出口沿。
-                (across, tall, center) = (AshBed.radius * 2.05, 0, .zero)
+            let box = model.visualBounds(relativeTo: spinner)
+            (flip, half) = (item.category == .mold ? .over : .none, box.extents / 2)
+            // 看香粉时炉子可以出画一点，粉才够大。
+            let across = item.category == .incense ? AshBed.radius * 1.9 : max(box.extents.x, box.extents.z)
+            let scale = size / across
+            pose.scale = SIMD3(repeating: scale)
+            model.position = -box.center
+            points = switch item.category {
+            case .incense: Studio.rim(size / 2, -box.min.y * scale)
+            // 篆模的钮在正中，不影响外圈。
+            case .mold: Studio.rim(size / 2, 0.01)
+            default: Studio.rim(size / 2, box.extents.y * scale) + Studio.rim(size / 2 * 0.72, 0)
             }
-            scale = min(0.92 * width / across, 0.84 * height / (across * sin(e) + tall * cos(e)))
         case .chopsticks, .feather, .tamper, .spoon, .shovel:
+            degrees = 56
+            // 有的沿 y 做，有的沿 x 做，都放倒成沿 x。
             let isUpright = item.category == .chopsticks || item.category == .feather
-            axis = isUpright ? [0, 1, 0] : [1, 0, 0]
-            let long = isUpright ? box.extents.y : box.extents.x
-            if isUpright {
-                turn = simd_quatf(simd_float3x3(simd_cross(along, back), along, back))
-            } else {
-                // 略偏一点，看得出厚薄和弯度。
-                turn = simd_quatf(angle: 0.35, axis: [1, 0, 0]) * simd_quatf(simd_float3x3(along, back, simd_cross(along, back)))
-            }
-            // 干活的那一头放在中间，柄尾伸出去一点没关系。香箸看的是箸头，扇面一类的灰押头在另一边。
-            let isFan = Appearance.style(item).map { (style: TamperStyle) in style.isFan } ?? false
-            let shift = long * (item.category == .chopsticks || item.category == .tamper && isFan ? 0.17 : -0.17)
-            if isUpright { center.y += shift } else { center.x += shift }
-            scale = 1.15 * height / (long * sin(slope))
+            if isUpright { model.orientation = simd_quatf(simd_float3x3([0, 0, 1], [1, 0, 0], [0, 1, 0])) }
+            let box = model.visualBounds(relativeTo: spinner)
+            (flip, half) = (.along, box.extents / 2)
+            let scale = 0.56 / box.extents.x
+            pose.scale = SIMD3(repeating: scale)
+            model.position = -box.center
+            base = 1.0
+            let turn = simd_quatf(angle: base, axis: [0, 1, 0]), h = box.extents * scale / 2
+            // 柄是翘起来的，高处离镜头近，也要算进去。
+            points = [-h.x, h.x].flatMap { x in [-h.z, h.z].flatMap { z in [0, 2 * h.y].map { turn.act([x, $0, z]) } } }
         }
-        // 绕着转的轴要穿过画面正中。
-        model.position = -center
-        pose.orientation = turn
-        pose.scale = SIMD3(repeating: scale)
+        // 灯和四周的反光都跟着镜头走：不管从多高看，金属上的光都落在同样的地方。
+        let tilt = simd_quatf(angle: -degrees * .pi / 180, axis: [1, 0, 0])
+        ibl.orientation = tilt
+        lamp.look(at: [0, 0.02, 0], from: tilt.act([-0.55, 0.75, 0.62]), relativeTo: nil)
+        Studio.aim(camera, elevation: degrees * .pi / 180, points: points, clear: clear, aspect: aspect)
+        pose.position = [0, rest, 0]
         orient()
     }
+    /// 平时摆成什么角度。
+    private var base: Float = 0
 }
 
-/// 展台的画面。横着拖动可以转。
+/// 展台的画面。横着拖动可以转，竖着拖动可以翻过来。
 struct ItemStageView: View {
     var item: CollectionItem
     var loadout: Loadout
+    var clear: ClosedRange<CGFloat>
     let scene: IncenseScene
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stage = ItemStage()
     @State private var isReady = false
-    @State private var lastX: CGFloat?
+    @State private var last: CGSize?
 
     var body: some View {
-        StageCanvas(stage: stage, item: item, loadout: loadout, reducesMotion: reduceMotion)
+        StageCanvas(stage: stage, item: item, loadout: loadout, reducesMotion: reduceMotion, clear: clear)
             .task {
+                // 篆模先算好，桌子和它一起亮出来。
+                if item.category == .mold { await MoldModel.prepare(Appearance.mold(item)) }
                 stage.setUp(await scene.loadAssets())
                 withAnimation(.easeOut(duration: 0.3)) { isReady = true }
             }
             .opacity(isReady ? 1 : 0)
-            .overlay { if !isReady { ProgressView() } }
-            .background {
-                RadialGradient(
-                    colors: [Color(red: 0.27, green: 0.19, blue: 0.14), Color(red: 0.09, green: 0.065, blue: 0.05)],
-                    center: .center, startRadius: 0, endRadius: 260
-                )
-            }
+            .overlay { if !isReady { StageLoading(clear: clear) } }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 6)
                     .onChanged { value in
-                        stage.turn(by: value.translation.width - (lastX ?? value.translation.width))
-                        lastX = value.translation.width
+                        let now = value.translation, last = last ?? now
+                        stage.turn(by: CGSize(width: now.width - last.width, height: now.height - last.height))
+                        self.last = now
                     }
-                    .onEnded { _ in lastX = nil }
+                    .onEnded { _ in last = nil }
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(item.name)的样子")
@@ -250,12 +278,13 @@ private struct StageCanvas: UIViewRepresentable {
     var item: CollectionItem
     var loadout: Loadout
     var reducesMotion: Bool
+    var clear: ClosedRange<CGFloat>
 
-    // 底是透明的，露出后面那层暖光。
-    func makeUIView(context: Context) -> RenderView { RenderView(stage: stage, isOpaque: false) }
+    func makeUIView(context: Context) -> RenderView { RenderView(stage: stage, isOpaque: true) }
 
     func updateUIView(_ view: RenderView, context: Context) {
         stage.reducesMotion = reducesMotion
+        stage.clear = clear
         stage.show(item, loadout: loadout)
     }
 }

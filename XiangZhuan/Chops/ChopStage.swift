@@ -42,7 +42,7 @@ final class ChopStage: RenderedStage {
     private let contact = ModelEntity()
     private var making: Task<Void, Never>?
     private var assets: SceneAssets?
-    private var built: [String: Entity] = [:]
+    private var built: [String: ChopModel.Made] = [:]
     private var shown: ChopExhibit?
     /// 摆好以后自己盖一个印，给刚得到的印章用。
     private var stampsOnArrival = false
@@ -62,16 +62,31 @@ final class ChopStage: RenderedStage {
     private var isMoving: Bool { stamping != nil || abs(wantedTip - tip) > 0.0005 }
 
     var pace: RenderPace { isMoving ? .lively : .still }
+    private var aspect: Float = 1
+    /// 没有印文时，只有印章自己的轮廓。
+    private var body: [SIMD3<Float>] = []
+    /// 印章立着时和印文的轮廓，镜头按它来对。
+    private var outline: [SIMD3<Float>] = [[-0.17, 0, -0.12], [0.17, 0, -0.12], [0, 0.28, -0.06], [-0.17, 0, 0.19], [0.17, 0, 0.19]]
+    /// 画面里没被文字挡住的那一段。
+    var clear: ClosedRange<CGFloat> = 0.12...0.62 { didSet { if clear != oldValue { resized(aspect: aspect) } } }
     func resized(aspect: Float) {
-        // 画面窄的时候站远一点，左右不出画。
-        let half: Float = 0.262, tall: Float = 0.25
-        let distance = max(tall, half / aspect) / tan(camera.camera.fieldOfViewInDegrees * .pi / 360)
-        let target = SIMD3<Float>(0, 0.078, 0.015)
-        camera.look(at: target, from: target + [0, sin(Self.elevation), cos(Self.elevation)] * distance, relativeTo: nil)
+        self.aspect = aspect
+        if isPhoto {
+            // 列表里的照片都从同一个地方拍。
+            let distance = 0.262 / tan(camera.camera.fieldOfViewInDegrees * .pi / 360), target = SIMD3<Float>(0, 0.078, 0.015)
+            camera.look(at: target, from: target + [0, sin(Self.elevation), cos(Self.elevation)] * distance, relativeTo: nil)
+            onChange()
+            return
+        }
+        Studio.aim(camera, elevation: Self.elevation, points: outline, center: body.isEmpty ? nil : body, clear: clear, aspect: aspect)
         onChange()
     }
 
-    init() {
+    /// 拍列表里的照片用：镜头不动，纸的四周暗下去。
+    private let isPhoto: Bool
+
+    init(isPhoto: Bool = false) {
+        self.isPhoto = isPhoto
         camera.camera.fieldOfViewOrientation = .vertical
         camera.camera.fieldOfViewInDegrees = 22
         camera.camera.near = 0.05
@@ -90,14 +105,16 @@ final class ChopStage: RenderedStage {
             ibl.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.2))
         }
         root.addChild(ibl)
-        // 一张大过画面的宣纸，四周暗下去。
+        // 整个画面就是一张宣纸。
         var paper = assets.surface("xuan", roughness: 1, tile: [2.4, 2.4], specular: 0.15)
-        paper.baseColor.tint = UIColor(white: 0.80, alpha: 1)
+        paper.baseColor.tint = UIColor(white: isPhoto ? 0.80 : 0.95, alpha: 1)
         let sheet = ModelEntity(mesh: .generatePlane(width: 3, depth: 3), materials: [paper])
         root.addChild(sheet)
-        let dusk = ModelEntity(mesh: .generatePlane(width: 2.9, depth: 2.9), materials: [assets.overlay("vignette", tint: UIColor(red: 0.05, green: 0.035, blue: 0.025, alpha: 1), opacity: 1)])
-        dusk.position = [0, 0.0003, 0.03]
-        root.addChild(dusk)
+        if isPhoto {
+            let dusk = ModelEntity(mesh: .generatePlane(width: 2.9, depth: 2.9), materials: [assets.overlay("vignette", tint: UIColor(red: 0.05, green: 0.035, blue: 0.025, alpha: 1), opacity: 1)])
+            dusk.position = [0, 0.0003, 0.03]
+            root.addChild(dusk)
+        }
         for entity in [sheet, print, signature] { Studio.receiveEnvironment(entity, from: ibl) }
 
         var light = SpotLightComponent(color: UIColor(red: 1, green: 0.89, blue: 0.76, alpha: 1), intensity: 7600, innerAngleInDegrees: 14, outerAngleInDegrees: 38, attenuationRadius: 5)
@@ -121,38 +138,66 @@ final class ChopStage: RenderedStage {
         place(exhibit)
     }
 
+    /// 摆上一枚，等它算好。
+    func arrange(_ exhibit: ChopExhibit) async {
+        show(exhibit)
+        await settle()
+    }
+
+    /// 等眼前这一枚算好。中途换了一枚，就等新的那枚。
+    func settle() async {
+        while let task = making {
+            await task.value
+            if task == making { return }
+        }
+    }
+
     private func place(_ exhibit: ChopExhibit) {
         guard let assets else { return }
         // 算一枚要一小会儿。先留着上一枚，算好了再换。
         making?.cancel()
         making = Task {
-            var chop = built[exhibit.id]
-            if chop == nil {
-                chop = await ChopModel.make(exhibit, assets: assets)
+            var made = built[exhibit.id]
+            if made == nil {
+                made = await ChopModel.make(exhibit, assets: assets)
                 if built.count >= 6 { built.removeAll() }
-                built[exhibit.id] = chop
+                built[exhibit.id] = made
             }
-            guard !Task.isCancelled, let chop else { return }
-            reveal(chop, exhibit, assets)
+            guard !Task.isCancelled, let made else { return }
+            reveal(made, exhibit, assets)
         }
     }
 
-    private func reveal(_ chop: Entity, _ exhibit: ChopExhibit, _ assets: SceneAssets) {
+    private func reveal(_ made: ChopModel.Made, _ exhibit: ChopExhibit, _ assets: SceneAssets) {
+        let chop = made.chop
         for old in Array(holder.children) { old.removeFromParent() }
         holder.addChild(chop)
         Studio.receiveEnvironment(chop, from: ibl)
         let form = exhibit.design.form
-        contact.model = ChopModel.contactShadow(form, assets: assets)?.model
+        contact.model = made.contact
         let size = ChopCarving.size(form)
         let side = Float(max(size.width, size.height) * ChopCarving.margin) / 1000 * zoom
-        if exhibit.state == .carved, let image = ChopCarving.impression(form, exhibit.design.face(exhibit.grade)),
-           let mask = try? TextureResource(image: image, options: .init(semantic: .raw)) {
+        if let mask = made.print {
             print.model = ModelComponent(mesh: .generatePlane(width: side, depth: side), materials: [assets.stain(UIColor(red: 0.72, green: 0.13, blue: 0.085, alpha: 1), mask: mask)])
         } else {
             print.model = nil
         }
-        sign(exhibit, assets)
+        sign(made.note, form, assets)
         print.isEnabled = true
+        let turn = simd_quatf(angle: -0.52, axis: [0, 1, 0]), box = chop.visualBounds(relativeTo: holder)
+        let foot = Float(size.width) / 2000, deep = Float(size.height) / 2000
+        outline = []
+        body = []
+        for x in [-foot, foot] { for z in [-deep, deep] {
+            // 钮比印身窄，顶上收进去一些。
+            outline.append(Self.home + turn.act([x, 0, z]) * zoom)
+            outline.append(Self.home + turn.act([x, box.max.y * 0.62, z]) * zoom)
+            outline.append(Self.home + turn.act([x * 0.55, box.max.y, z * 0.55]) * zoom)
+            outline.append(Self.mark + [x, 0, z] * zoom)
+        } }
+        // 还没得到的没有印文：和得到以后一样大，只是站在正中。
+        if exhibit.state != .carved { body = outline.enumerated().filter { $0.offset % 4 != 3 }.map(\.element) }
+        resized(aspect: aspect)
         // 刚得到的，盖完印才有落款。
         signature.isEnabled = !stampsOnArrival
         pose()
@@ -163,12 +208,12 @@ final class ChopStage: RenderedStage {
     }
 
     /// 把落款写在印文左边，下面对齐。
-    private func sign(_ exhibit: ChopExhibit, _ assets: SceneAssets) {
-        guard let (image, size) = ChopCarving.signature(exhibit.note), let mask = try? TextureResource(image: image, options: .init(semantic: .raw)) else {
+    private func sign(_ note: (mask: TextureResource, size: CGSize)?, _ form: ChopForm, _ assets: SceneAssets) {
+        guard let (mask, size) = note else {
             signature.model = nil
             return
         }
-        let w = Float(size.width), h = Float(size.height), seal = ChopCarving.size(exhibit.design.form)
+        let w = Float(size.width), h = Float(size.height), seal = ChopCarving.size(form)
         var ink = assets.stain(UIColor(red: 0.12, green: 0.10, blue: 0.09, alpha: 1), mask: mask)
         ink.writesDepth = false
         signature.model = ModelComponent(mesh: .generatePlane(width: w, depth: h), materials: [ink])
@@ -183,7 +228,8 @@ final class ChopStage: RenderedStage {
     func drag(_ delta: CGSize) {
         guard stamping == nil else { return }
         if tip > 0.5 { sway = min(max(sway + Float(delta.width) * 0.006, -0.7), 0.7) } else { yaw += Float(delta.width) * 0.011 }
-        tip = min(max(tip - Float(delta.height) * 0.006, 0), 1)
+        // 还没得到的留在纸上，只能转着看。
+        if shown?.state == .carved { tip = min(max(tip - Float(delta.height) * 0.006, 0), 1) }
         wantedTip = tip
         pose()
     }
@@ -283,6 +329,7 @@ struct ChopStageView: View {
     var exhibit: ChopExhibit
     /// 摆好以后自己盖一个印。
     var stamping = false
+    var clear: ClosedRange<CGFloat> = 0.12...0.62
     let stage: ChopStage
     let scene: IncenseScene
 
@@ -291,13 +338,15 @@ struct ChopStageView: View {
     @State private var last: CGSize?
 
     var body: some View {
-        ChopCanvas(stage: stage, exhibit: exhibit, stamping: stamping, reducesMotion: reduceMotion)
+        ChopCanvas(stage: stage, exhibit: exhibit, stamping: stamping, reducesMotion: reduceMotion, clear: clear)
             .task {
                 stage.setUp(await scene.loadAssets())
+                // 印章要现算，摆好了再一起亮出来，不先露一张空纸。
+                await stage.settle()
                 withAnimation(.easeOut(duration: 0.3)) { isReady = true }
             }
             .opacity(isReady ? 1 : 0)
-            .overlay { if !isReady { ProgressView() } }
+            .overlay { if !isReady { StageLoading(clear: clear) } }
             .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 8) { stage.stamp() }
             .simultaneousGesture(
@@ -322,11 +371,13 @@ private struct ChopCanvas: UIViewRepresentable {
     var exhibit: ChopExhibit
     var stamping: Bool
     var reducesMotion: Bool
+    var clear: ClosedRange<CGFloat>
 
     func makeUIView(context: Context) -> RenderView { RenderView(stage: stage, isOpaque: true) }
 
     func updateUIView(_ view: RenderView, context: Context) {
         stage.reducesMotion = reducesMotion
+        stage.clear = clear
         stage.show(exhibit, stamping: stamping)
     }
 }

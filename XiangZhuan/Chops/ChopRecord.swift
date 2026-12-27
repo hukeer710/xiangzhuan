@@ -45,6 +45,15 @@ enum ChopClock {
     #endif
 }
 
+extension [ChopRecord] {
+    /// 这一枚的这一档，是不是头一次得到。
+    func isFirst(_ earned: EarnedChop) -> Bool {
+        !contains { $0.chopID == earned.chopID && $0.level == earned.level && $0.earnedAt < earned.date }
+    }
+    /// 不是头一次得到的，原样给回来。
+    func again(_ earned: EarnedChop?) -> EarnedChop? { earned.flatMap { isFirst($0) ? nil : $0 } }
+}
+
 extension RecordStore {
     /// 把全部记录过一遍，得到的印章存下来。
     /// - Returns: 这次新得到的，和每枚印章做到了多少。
@@ -62,18 +71,9 @@ extension RecordStore {
         return review
     }
 
-    /// 得到过哪几枚（`EarnedChop.issueID`）。
-    func earnedIssues() -> Set<String> {
-        Set(((try? context.fetch(FetchDescriptor<ChopRecord>())) ?? []).map(\.earned.issueID))
-    }
-
     /// 展示过了。
     func markChopsSeen() {
         for record in (try? context.fetch(FetchDescriptor<ChopRecord>(predicate: #Predicate { !$0.isSeen }))) ?? [] { record.isSeen = true }
         try? context.save()
-    }
-
-    func hasUnseenChops() -> Bool {
-        ((try? context.fetchCount(FetchDescriptor<ChopRecord>(predicate: #Predicate { !$0.isSeen }))) ?? 0) > 0
     }
 }

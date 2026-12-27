@@ -112,13 +112,8 @@ def wood():
     i = np.floor(at).astype(int) % m
     k = at - np.floor(at)
     ring = (rings[i] * (1 - k) + rings[(i + 1) % m] * k).astype(np.float32)
-    # 两块板拼的桌面：纹理在拼缝处错开，深浅差一点。
-    seams = (0.30, 0.93)
-    plank = ((v > seams[0]) & (v < seams[1])).astype(np.float32)
-    ring = np.where(plank > 0, ring, np.roll(ring[::-1], 700, 1))
-    gap = np.minimum(np.abs(v - seams[0]), np.abs(v - seams[1])) * n   # 像素；一像素 0.35 毫米
-    seam = 1 - smooth(0.6, 2.2, gap)
-    ease = 1 - smooth(1.0, 7.0, gap)                                    # 倒过的板边
+    # 整块的大板，没有拼缝。
+    plank = seam = ease = np.zeros_like(ring)
     fibre = noise(n, n, 60, 1000, 0.45, (1, 30))
     pores = smooth(0.70, 1.10, noise(n, n, 120, 1000, 0.1, (1, 22)))
     broad = noise(n, n, 1, 6, 1.3, (1, 2.5))
