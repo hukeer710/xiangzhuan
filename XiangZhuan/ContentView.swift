@@ -103,9 +103,12 @@ struct ContentView: View {
     private func status(at now: Date) -> some View {
         VStack(spacing: Gap.pair) {
             // 倒计时是这一页最要紧的，步骤名和结果小一级。
-            Text(statusText(at: now))
-                .font(isBurning ? TextLevel.hero.font.monospacedDigit() : .title2.bold())
-                .inked(isBurning ? 34 : 22)
+            if isBurning {
+                // 系统字号开到最大时，三位数的分钟会碰到声音按钮，所以放大有个上限。
+                Countdown(text: statusText(at: now)).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            } else {
+                Text(statusText(at: now)).font(.title2.bold()).inked(22)
+            }
             switch focus.phase {
             case .ritual:
                 Text(guidance)
@@ -325,6 +328,16 @@ struct ContentView: View {
         case .completed: return "一炉香烧完了"
         case .extinguished: return "香灭了"
         }
+    }
+}
+
+/// 倒计时。香烧着时一页只有它，比别处的大字再大一级。
+private struct Countdown: View {
+    var text: String
+    @ScaledMetric(relativeTo: .largeTitle) private var size = 48
+
+    var body: some View {
+        Text(text).font(.system(size: size, weight: .bold).monospacedDigit()).inked(48)
     }
 }
 
