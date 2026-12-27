@@ -31,9 +31,10 @@ struct LogoLoading: View {
             .accessibilityLabel("正在加载")
             .onChange(of: isReady, initial: true) { _, ready in
                 guard ready, exit == nil else { return }
-                // 线条还没画出多少就好了，直接淡出，不让人多等。
-                let isQuick = Date.now.timeIntervalSince(began) < 0.9
-                withAnimation(isQuick ? .easeOut(duration: 0.3) : .easeInOut(duration: 0.6).delay(0.2)) {
+                // 线条刚冒头就好了，直接淡出；画到一半好了，画面马上出来，线条边画边流走，不让人多等。
+                let waited = Date.now.timeIntervalSince(began)
+                let isQuick = waited < 0.35, isDrawn = waited > 1.4
+                withAnimation(isQuick ? .easeOut(duration: 0.3) : .easeInOut(duration: 0.6).delay(isDrawn ? 0.2 : 0)) {
                     exit = isQuick ? .fade : .flow
                 } completion: {
                     isGone = true
@@ -68,6 +69,8 @@ final class LogoLinesView: UIView {
     private let isStill: Bool
     private var lines: [CAShapeLayer] = []
     private var hasLeft = false
+    /// 线条走得快，60 帧会看出一跳一跳，用上高刷新率的屏幕。
+    private static let smooth = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
 
     init(color: UIColor, isStill: Bool) {
         (self.color, self.isStill) = (color, isStill)
@@ -95,6 +98,7 @@ final class LogoLinesView: UIView {
             line.fillColor = nil
             line.lineWidth = 1.5
             line.lineJoin = .round
+            line.lineCap = .round
             line.opacity = opacity
             layer.addSublayer(line)
             lines.append(line)
@@ -105,15 +109,17 @@ final class LogoLinesView: UIView {
             if isStill { continue }
             let draw = CABasicAnimation(keyPath: "strokeEnd")
             draw.fromValue = 0
-            draw.duration = 1.4
+            draw.duration = 1.5
+            draw.preferredFrameRateRange = Self.smooth
             // 几根线前后错开一点，头上不是齐的。
             draw.beginTime = now + Double(i) * 0.03
             draw.fillMode = .backwards
-            draw.timingFunction = .init(name: .easeInEaseOut)
+            // 起笔就在走，收笔慢慢停。
+            draw.timingFunction = .init(controlPoints: 0.35, 0.15, 0.35, 1)
             line.add(draw, forKey: "draw")
         }
         guard !isStill else { return }
-        for _ in Self.strands.indices {
+        for i in Self.strands.indices {
             let line = add(1)
             line.strokeEnd = 0
             func run(_ key: String, _ values: [Double]) -> CAKeyframeAnimation {
@@ -124,8 +130,9 @@ final class LogoLinesView: UIView {
             }
             let light = CAAnimationGroup()
             light.animations = [run("strokeStart", [0, 0, 0.67, 1]), run("strokeEnd", [0, 0.33, 1, 1])]
-            light.duration = 2.2
-            light.beginTime = now + 1.6
+            light.duration = 2.4
+            light.beginTime = now + 1.6 + Double(i) * 0.05
+            light.preferredFrameRateRange = Self.smooth
             light.repeatCount = .infinity
             line.add(light, forKey: "light")
         }
@@ -139,6 +146,7 @@ final class LogoLinesView: UIView {
             let change = CABasicAnimation(keyPath: key)
             (change.fromValue, change.toValue) = (from, to)
             change.duration = duration
+            change.preferredFrameRateRange = Self.smooth
             change.timingFunction = .init(name: .easeInEaseOut)
             change.fillMode = .forwards
             change.isRemovedOnCompletion = false
@@ -153,33 +161,32 @@ final class LogoLinesView: UIView {
 
     // MARK: - 线条
 
-    /// 从 App 图标上描下来的带子中线，图标的边长是 1。
-    private static let spine: [SIMD2<Double>] = [
-        [-0.086, 0.692], [-0.028, 0.653], [0.029, 0.612], [0.086, 0.570], [0.146, 0.534], [0.208, 0.501], [0.271, 0.470], [0.335, 0.441],
-        [0.400, 0.414], [0.464, 0.384], [0.525, 0.350], [0.585, 0.314], [0.641, 0.271], [0.688, 0.220], [0.704, 0.157], [0.657, 0.115],
-        [0.588, 0.116], [0.520, 0.134], [0.457, 0.164], [0.401, 0.206], [0.373, 0.266], [0.395, 0.330], [0.441, 0.382], [0.491, 0.432],
-        [0.536, 0.486], [0.573, 0.545], [0.594, 0.612], [0.593, 0.682], [0.577, 0.750], [0.542, 0.810], [0.492, 0.859], [0.429, 0.889],
-        [0.361, 0.892], [0.307, 0.855], [0.308, 0.790], [0.354, 0.739], [0.413, 0.701], [0.476, 0.668], [0.539, 0.637], [0.603, 0.609],
-        [0.667, 0.581], [0.732, 0.555], [0.797, 0.528], [0.862, 0.501], [0.927, 0.473], [0.991, 0.445], [1.055, 0.415], [1.076, 0.405],
+    /// 带子的中线，照着 App 图标描的，图标的边长是 1。前两个数是位置，第三个是这里有多宽：弯急的地方收窄，内侧才不会折出尖角。
+    private static let spine: [SIMD3<Double>] = [
+        [-0.1489, 0.7378, 1.00], [-0.0852, 0.6932, 1.00], [-0.0219, 0.6479, 1.00], [0.0410, 0.6021, 1.00], [0.1051, 0.5579, 1.00], [0.1722, 0.5184, 1.00],
+        [0.2416, 0.4833, 1.00], [0.3126, 0.4512, 0.99], [0.3838, 0.4205, 0.96], [0.4552, 0.3880, 0.89], [0.5236, 0.3531, 0.81], [0.5931, 0.3139, 0.76],
+        [0.6512, 0.2672, 0.75], [0.7061, 0.2015, 0.74], [0.6794, 0.1169, 0.74], [0.5906, 0.1095, 0.74], [0.5183, 0.1275, 0.76], [0.4469, 0.1621, 0.80],
+        [0.3869, 0.2151, 0.87], [0.3735, 0.2976, 0.94], [0.4194, 0.3653, 0.99], [0.4744, 0.4184, 1.00], [0.5304, 0.4735, 1.00], [0.5740, 0.5385, 1.00],
+        [0.5970, 0.6138, 0.99], [0.5964, 0.6926, 0.96], [0.5737, 0.7676, 0.91], [0.5307, 0.8338, 0.86], [0.4663, 0.8804, 0.84], [0.3910, 0.9012, 0.84],
+        [0.3076, 0.8684, 0.84], [0.3072, 0.7793, 0.84], [0.3672, 0.7241, 0.84], [0.4328, 0.6847, 0.85], [0.5048, 0.6531, 0.89], [0.5754, 0.6213, 0.94],
+        [0.6469, 0.5901, 0.98], [0.7185, 0.5600, 1.00], [0.7907, 0.5306, 1.00], [0.8625, 0.5009, 1.00], [0.9341, 0.4703, 1.00], [1.0052, 0.4386, 1.00],
+        [1.0756, 0.4055, 1.00], [1.1454, 0.3711, 1.00],
     ]
 
     /// 七根线绕着中线慢慢拧过去，合起来是带子的宽度。
     private static let strands: [CGPath] = {
-        // 中线先连成顺滑的曲线。
-        var line: [SIMD2<Double>] = []
-        for i in 0..<spine.count - 1 {
-            let a = spine[max(i - 1, 0)], b = spine[i], c = spine[i + 1], d = spine[min(i + 2, spine.count - 1)]
-            for step in 0..<6 {
-                let t = Double(step) / 6
-                let linear = (c - a) * t, square = (2 * a - 5 * b + 4 * c - d) * t * t, cube = (3 * b - a - 3 * c + d) * t * t * t
-                line.append(0.5 * (2 * b + linear + square + cube))
-            }
+        // 三次 B 样条：弯曲的程度也是连着变的，看不出一段一段。
+        let steps = 16
+        let line = (0..<(spine.count - 3) * steps).map { i -> SIMD3<Double> in
+            let t = Double(i % steps) / Double(steps), k = i / steps, r = 1 - t
+            let near = (3 * t * t * t - 6 * t * t + 4) * spine[k + 1] + (3 * r * r * r - 6 * r * r + 4) * spine[k + 2]
+            return (r * r * r * spine[k] + near + t * t * t * spine[k + 3]) / 6
         }
-        let count = Double(line.count)
         return (0..<7).map { strand in
             let points = line.indices.map { i -> CGPoint in
                 let along = line[min(i + 1, line.count - 1)] - line[max(i - 1, 0)], length = (along.x * along.x + along.y * along.y).squareRoot()
-                let aside = 0.054 * sin(Double(strand) / 7 * 2 * .pi + Double(i) / count * 7.5) / length
+                let turn = Double(strand) / 7 * 2 * .pi + Double(i) / Double(line.count) * 5
+                let aside = 0.054 * line[i].z * sin(turn) / length
                 return CGPoint(x: line[i].x - along.y * aside, y: line[i].y + along.x * aside)
             }
             let path = CGMutablePath()
