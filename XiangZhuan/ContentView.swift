@@ -9,6 +9,9 @@ struct ContentView: View {
     @State private var showPasscodeHint = false
     @State private var showRecords = false
     @State private var showCollection = false
+    @State private var showBook = false
+    /// 得到了还没看过的印章：有的话，印谱的按钮上亮一个红点。
+    @Query(filter: #Predicate<ChopRecord> { !$0.isSeen }) private var unseenChops: [ChopRecord]
     @State private var awards: ChopAwards?
     @Environment(\.scenePhase) private var scenePhase
     /// 整个屏幕的高度，和上下两组控件的边界（屏幕坐标）。
@@ -61,6 +64,9 @@ struct ContentView: View {
         .tint(.brass)
         .sheet(isPresented: $showRecords) { RecordsView() }
         .fullScreenCover(isPresented: $showCollection) { CollectionView() }
+        .sheet(isPresented: $showBook) { ChopBookView() }
+        // 有的印章跟着日子走，回到 App 时重算一次，红点才不会晚。
+        .onChange(of: scenePhase) { _, phase in if phase == .active { focus.reviewChops() } }
         .fullScreenCover(item: $awards) { awards in
             ChopAwardView(awards: awards) {
                 focus.markChopsSeen()
@@ -71,7 +77,7 @@ struct ContentView: View {
         .task(id: scenePhase == .active ? focus.newChops : []) {
             guard !focus.newChops.isEmpty, scenePhase == .active else { return }
             try? await Task.sleep(for: .seconds(1.8))
-            guard !Task.isCancelled, !showRecords, !showCollection else { return }
+            guard !Task.isCancelled, !showRecords, !showCollection, !showBook else { return }
             awards = ChopAwards(focus.newChops)
         }
         .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
@@ -177,12 +183,13 @@ struct ContentView: View {
         .toggleStyle(.button)
         .tint(.secondary)
         .accessibilityLabel("声音")
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarEnd = $0 }
     }
 
-    /// 专注记录和收藏柜入口。燃烧和打香篆时隐藏，不给分心的理由。
+    /// 专注记录、收藏柜和印谱入口。燃烧和打香篆时隐藏，不给分心的理由。
     @ViewBuilder private var topButtons: some View {
         switch focus.phase {
         case .idle, .completed, .extinguished:
@@ -195,11 +202,28 @@ struct ContentView: View {
                     focus.dismissUnlocks()
                     showCollection = true
                 } label: {
-                    Image(systemName: "archivebox")
+                    DrawnIcon(kind: .cabinet)
                 }
                 .accessibilityLabel("收藏柜")
+                Button {
+                    // 先算好再打开，新得到的才会一起展示。
+                    focus.reviewChops()
+                    showBook = true
+                } label: {
+                    DrawnIcon(kind: .chop)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if !unseenChops.isEmpty {
+                        Circle().fill(.red).frame(width: 9, height: 9).offset(x: -1, y: -1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("印谱")
+                .accessibilityValue(unseenChops.isEmpty ? "" : "有新印章")
             }
             .buttonStyle(.bordered)
+            // 只有图标，字调得再大也不用跟着一直变大，不然一排放不下。
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .tint(.secondary)
             .padding(.horizontal, 20)
             .padding(.top, 8)

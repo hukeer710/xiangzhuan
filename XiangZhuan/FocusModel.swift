@@ -73,7 +73,7 @@ final class FocusModel {
     /// 每枚印章做到了多少。
     private(set) var chopTally: [String: Int] = [:]
 
-    /// 进度跟着日子走，过了一天要重算。打开专注记录时叫一次。
+    /// 进度跟着日子走，过了一天要重算。回到 App、打开印谱时各叫一次。
     func reviewChops() { note(records.reviewChops()) }
 
     private func note(_ review: ChopBook.Review) { chopTally = review.tally }

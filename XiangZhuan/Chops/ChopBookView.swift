@@ -2,15 +2,42 @@ import FocusEngine
 import SwiftData
 import SwiftUI
 
-/// 印谱：每一类印章一张卡片。卡片上是这一类最近得到的一枚，下面叠着之前得到的小印。
+/// 印谱：每一类印章一格。格里是这一类最近得到的一枚，下面叠着之前得到的小印。
 struct ChopBookView: View {
     @Environment(FocusModel.self) private var focus
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \ChopRecord.earnedAt, order: .reverse) private var records: [ChopRecord]
     /// 还没展示过的：补发的，或者烧完时没来得及看的。
     @State private var awards: ChopAwards?
 
     var body: some View {
+        NavigationStack {
+            cards
+                .navigationTitle("印谱")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: ChopCategory.self) { ChopShelfView(category: $0) }
+                .navigationDestination(for: ChopSlot.self) { ChopDetailView(slot: $0) }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { dismiss() }
+                    }
+                }
+        }
+        .onChange(of: records.filter { !$0.isSeen }.map(\.earned), initial: true) { _, unseen in
+            if !unseen.isEmpty, awards == nil { awards = ChopAwards(unseen) }
+        }
+        .fullScreenCover(item: $awards) { awards in
+            ChopAwardView(awards: awards) {
+                focus.markChopsSeen()
+                self.awards = nil
+            }
+        }
+        // 收下印章的那一页是亮的，关掉以后要变回来。
+        .preferredColorScheme(.dark)
+    }
+
+    private var cards: some View {
         ScrollView {
             LazyVGrid(columns: Self.columns(typeSize), spacing: Gap.pair) {
                 ForEach(ChopCategory.allCases, id: \.self) { category in
@@ -19,20 +46,6 @@ struct ChopBookView: View {
                 }
             }
             .padding(Gap.block)
-        }
-        .navigationTitle("印谱")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: ChopCategory.self) { ChopShelfView(category: $0) }
-        .navigationDestination(for: ChopSlot.self) { ChopDetailView(slot: $0) }
-        .onAppear {
-            let unseen = records.filter { !$0.isSeen }.map(\.earned)
-            if !unseen.isEmpty { awards = ChopAwards(unseen) }
-        }
-        .fullScreenCover(item: $awards) { awards in
-            ChopAwardView(awards: awards) {
-                focus.markChopsSeen()
-                self.awards = nil
-            }
         }
     }
 
@@ -57,7 +70,7 @@ struct ChopBookView: View {
         // 有日子的年年有新的，没有总数。
         let total = category.isDated ? "\(count)" : "\(count)/\(chops.count)"
         let latest = mine.first
-        // 同一排的两张卡片一样高：旁边那张有小印，这张没有也留着位置；都没有就不留。
+        // 同一排的两格一样高：旁边那张有小印，这张没有也留着位置；都没有就不留。
         let all = ChopCategory.allCases, place = all.firstIndex(of: category) ?? 0
         let neighbors = typeSize.isAccessibilitySize ? [category] : all.indices.filter { $0 / 2 == place / 2 }.map { all[$0] }
         let hasPrints = neighbors.contains { !Self.earlier(earned($0)).isEmpty }
@@ -83,7 +96,6 @@ struct ChopBookView: View {
             }
         }
         .padding(Gap.pair)
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 20))
         .contentShape(.rect(cornerRadius: 20))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(category.title)，得到 \(count) 枚" + (category.isDated ? "" : "，共 \(chops.count) 枚"))
