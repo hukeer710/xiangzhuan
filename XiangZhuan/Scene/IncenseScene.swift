@@ -206,6 +206,17 @@ final class IncenseScene: RenderedStage {
         wake()
     }
 
+    /// 等场景真的画到屏幕上。第一帧要现编着色器，比后面的慢得多；贴图还会晚一两帧到。
+    func waitUntilVisible() async {
+        framesDrawn = 0
+        // 画不出来（比如刚打开就切走了）也不能一直等下去。
+        let limit = ContinuousClock.now + .seconds(3)
+        while framesDrawn < 3, .now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(16)) }
+    }
+
+    private var framesDrawn = 0
+    func drewFrame() { framesDrawn += 1 }
+
     // MARK: - 状态
 
     func apply(_ new: SceneState) {

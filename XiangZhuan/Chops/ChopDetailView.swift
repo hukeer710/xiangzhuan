@@ -12,6 +12,7 @@ struct ChopDetailView: View {
     @State private var stage = ChopStage()
     @State private var haptics = Haptics()
     @State private var isFaceUp = false
+    @State private var isReady = false
     /// 正在看哪一次得到的；没选过就看最新的。
     @State private var pickedID: String?
 
@@ -21,7 +22,7 @@ struct ChopDetailView: View {
         let history = history
         let shown = history.earned.first { $0.id == pickedID } ?? history.earned.last
         DeskPage(isPaper: true) { clear in
-            ChopStageView(exhibit: shown.flatMap { ChopExhibit($0, isFirst: records.isFirst($0)) } ?? ChopExhibit(blank: chop), clear: clear, stage: stage, scene: focus.scene)
+            ChopStageView(exhibit: shown.flatMap { ChopExhibit($0, isFirst: records.isFirst($0)) } ?? ChopExhibit(blank: chop), clear: clear, stage: stage, scene: focus.scene) { isReady = true }
         } panel: {
             if typeSize.isAccessibilitySize {
                 // 字调得很大时放不下，下半页自己滚，不盖住印章。
@@ -31,7 +32,10 @@ struct ChopDetailView: View {
                 words(history, shown)
             }
         }
-        .navigationTitle(chop.category.title)
+        .logoLoading(until: isReady, isPaper: true)
+        // 加载时标题和返回也先收起来。
+        .navigationTitle(isReady ? chop.category.title : "")
+        .navigationBarBackButtonHidden(!isReady)
         .navigationBarTitleDisplayMode(.inline)
         .tint(.brass)
         .onAppear {

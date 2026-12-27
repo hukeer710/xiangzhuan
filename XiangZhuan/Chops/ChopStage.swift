@@ -46,6 +46,8 @@ final class ChopStage: RenderedStage {
     private var shown: ChopExhibit?
     /// 摆好以后自己盖一个印，给刚得到的印章用。
     private var stampsOnArrival = false
+    /// 加载画面还没走开，先不盖印，不然看不到。
+    var isCovered = false { didSet { if !isCovered { arrive() } } }
 
     /// 绕竖轴转了多少。
     private var yaw: Float = -0.52
@@ -183,7 +185,6 @@ final class ChopStage: RenderedStage {
             print.model = nil
         }
         sign(made.note, form, assets)
-        print.isEnabled = true
         let turn = simd_quatf(angle: -0.52, axis: [0, 1, 0]), box = chop.visualBounds(relativeTo: holder)
         let foot = Float(size.width) / 2000, deep = Float(size.height) / 2000
         outline = []
@@ -198,13 +199,17 @@ final class ChopStage: RenderedStage {
         // 还没得到的没有印文：和得到以后一样大，只是站在正中。
         if exhibit.state != .carved { body = outline.enumerated().filter { $0.offset % 4 != 3 }.map(\.element) }
         resized(aspect: aspect)
-        // 刚得到的，盖完印才有落款。
+        // 刚得到的，盖完印才有印文和落款。
+        print.isEnabled = !stampsOnArrival
         signature.isEnabled = !stampsOnArrival
         pose()
-        if stampsOnArrival {
-            stampsOnArrival = false
-            stamp()
-        }
+        if !isCovered { arrive() }
+    }
+
+    private func arrive() {
+        guard stampsOnArrival else { return }
+        stampsOnArrival = false
+        stamp()
     }
 
     /// 把落款写在印文左边，下面对齐。
@@ -255,6 +260,7 @@ final class ChopStage: RenderedStage {
         wantedTip = 0
         if reducesMotion {
             tip = 0
+            print.isEnabled = true
             signature.isEnabled = true
             pose()
             onContact()
@@ -332,21 +338,22 @@ struct ChopStageView: View {
     var clear: ClosedRange<CGFloat> = 0.12...0.62
     let stage: ChopStage
     let scene: IncenseScene
+    /// 印章要现算，摆好了叫一声。没好之前，外面用加载画面盖住。
+    var onReady: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isReady = false
     @State private var last: CGSize?
 
     var body: some View {
         ChopCanvas(stage: stage, exhibit: exhibit, stamping: stamping, reducesMotion: reduceMotion, clear: clear)
             .task {
+                stage.isCovered = true
                 stage.setUp(await scene.loadAssets())
-                // 印章要现算，摆好了再一起亮出来，不先露一张空纸。
                 await stage.settle()
-                withAnimation(.easeOut(duration: 0.3)) { isReady = true }
+                onReady()
+                try? await Task.sleep(for: .seconds(LogoLoading.leaving))
+                stage.isCovered = false
             }
-            .opacity(isReady ? 1 : 0)
-            .overlay { if !isReady { StageLoading(clear: clear) } }
             .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 8) { stage.stamp() }
             .simultaneousGesture(

@@ -23,8 +23,9 @@ struct IncenseSceneView: View {
     /// 屏幕上下两头被文字和按钮占了多高，这些地方的触摸不归场景。
     var controls = EdgeInsets()
     var onTouch: ((RitualTouch) -> Void)?
+    /// 贴图和模型加载要一小会儿，画出来了叫一声。
+    var onReady: () -> Void = {}
 
-    @State private var isReady = false
     @State private var size = CGSize.zero
     /// 正在拨转盘的手指上次在哪里。
     @State private var spinPoint: SIMD2<Float>?
@@ -42,12 +43,11 @@ struct IncenseSceneView: View {
             if let censer = try? await Entity(named: "Censer") {
                 scene.replaceCenser(with: censer)
             }
-            withAnimation(.easeOut(duration: 0.8)) { isReady = true }
+            await scene.waitUntilVisible()
+            onReady()
         }
         // 桌面尽头以外是黑的。
         .background(.black)
-        // 贴图和模型加载要一小会儿，好了再淡入。
-        .opacity(isReady ? 1 : 0)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // 坐下来打香篆时，炉子转回正面，香瓶、香盒都在手边。
         .onChange(of: onTouch != nil) { _, isRitual in
