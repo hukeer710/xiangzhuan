@@ -28,12 +28,12 @@ struct ContentView: View {
                 Spacer()
                 VStack(spacing: Gap.group) {
                     if focus.phase == .idle { MoldPicker() } else { status(at: now) }
-                    // 烧着的时候没有按钮，倒计时靠下，离屏幕底边留一段。
+                    // 烧着的时候没有按钮，只有倒计时。
                     if !isBurning { controls.frame(minHeight: 50) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
             }
-            .padding(.bottom, isBurning ? Gap.block + Gap.group : Gap.block)
+            .padding(.bottom, isBurning ? burningFoot : Gap.block)
             .frame(maxWidth: .infinity)
             .background { textScrim }
             .opacity(hidesInterface ? 0 : 1)
@@ -93,6 +93,9 @@ struct ContentView: View {
         false
         #endif
     }
+
+    /// 香烧着时倒计时下面留多少：紧跟在香炉下面，不落到屏幕底边。34 是大屏底部安全区的高度。
+    private var burningFoot: CGFloat { max(screenHeight * 0.2 - 34, Gap.block) }
 
     /// 这一刻在做什么：大字一行，说明一行。
     private func status(at now: Date) -> some View {

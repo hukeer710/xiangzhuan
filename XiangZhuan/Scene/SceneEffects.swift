@@ -126,14 +126,17 @@ final class SmokeRibbon {
     }
 
     /// 每一处最多能有多宽（半边）。比弯的半径还宽，内侧就会折过来盖住自己，画出一道道细纹。
-    private static func room(_ points: [SIMD3<Float>], _ sides: [SIMD3<Float>]) -> [Float] {
+    private static func room(_ points: [SIMD3<Float>], _ sides: [SIMD3<Float>], eye: SIMD3<Float>) -> [Float] {
         let last = points.count - 1
         let radius = points.indices.map { k -> Float in
-            let a = max(k - 1, 0), b = min(k + 1, last)
-            return simd_distance(points[a], points[b]) / max(simd_distance(sides[a], sides[b]), 1e-4)
+            let a = max(k - 1, 0), b = min(k + 1, last), turn = simd_distance(sides[a], sides[b])
+            guard turn > 0.002 else { return 1 }
+            // 只算画面上看得见的那段路：朝着镜头走的不算，看上去弯得更急。
+            let ahead = simd_normalize(simd_cross(eye - points[k], sides[k]))
+            return abs(simd_dot(points[b] - points[a], ahead)) / turn
         }
         // 弯处前后一起收窄，再抹匀，看不出是在哪里收的。
-        let narrow = points.indices.map { k in radius[max(k - 6, 0)...min(k + 6, last)].min()! * 0.8 }
+        let narrow = points.indices.map { k in radius[max(k - 6, 0)...min(k + 6, last)].min()! * 0.7 }
         return points.indices.map { k in
             let near = narrow[max(k - 6, 0)...min(k + 6, last)]
             return near.reduce(0, +) / Float(near.count)
@@ -143,9 +146,9 @@ final class SmokeRibbon {
     private func draw(source: SIMD3<Float>, eye: SIMD3<Float>) {
         guard let mesh, puffs.count >= 3 else { entity.isEnabled = false; return }
         entity.isEnabled = true
-        // 正在冒烟时，带子的下端始终接在火点上。
+        // 正在冒烟时，带子的下端始终接在火点上。刚放出的点还在火点上，就不用再接。
         var line = puffs
-        if isEmitting { line.insert(Puff(position: source, age: 0), at: 0) }
+        if isEmitting, simd_distance(puffs[0].position, source) > 0.0004 { line.insert(Puff(position: source, age: 0), at: 0) }
         // 最老的一缕快到寿命时，贴图自己会淡到没有，收细也就慢慢不需要了。
         let settled = min(max(((puffs.last?.age ?? 0) - (lifetime - 1.6)) / 1.5, 0), 1)
         // 断了的烟整缕一起变淡，不会剩下一小截飘着。
@@ -156,7 +159,7 @@ final class SmokeRibbon {
             let side = simd_cross(along, eye - line[k].position)
             return simd_length(side) > 1e-9 ? simd_normalize(side) : SIMD3<Float>(1, 0, 0)
         }
-        let room = Self.room(line.map(\.position), sides)
+        let room = Self.room(line.map(\.position), sides, eye: eye)
         var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
         mesh.replaceUnsafeMutableBytes(bufferIndex: 0) { raw in
             let out = raw.bindMemory(to: Vertex.self)
