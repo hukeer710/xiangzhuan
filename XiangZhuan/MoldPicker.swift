@@ -12,26 +12,17 @@ struct MoldPicker: View {
         let mold = focus.loadout[.mold]
         let choices = mold.minuteChoices
         VStack(spacing: 14) {
-            VStack(spacing: 4) {
-                HStack(spacing: 22) {
-                    step("minus", "短一点", to: focus.minutes - 5, isOn: focus.minutes > (choices.first ?? 0))
-                    Text("\(focus.minutes) 分钟")
-                        .font(.title2.monospacedDigit())
-                        .contentTransition(.numericText(value: Double(focus.minutes)))
-                        .frame(minWidth: 116)
-                    step("plus", "长一点", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
-                }
-                Text(Self.caption(mold))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
+            HStack(spacing: 22) {
+                step("minus", "短一点", to: focus.minutes - 5, isOn: focus.minutes > (choices.first ?? 0))
+                Text("\(focus.minutes) 分钟")
+                    .font(.title2.monospacedDigit())
+                    .contentTransition(.numericText(value: Double(focus.minutes)))
+                    .frame(minWidth: 116)
+                step("plus", "长一点", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
             }
             strip
         }
     }
-
-    static func caption(_ mold: CollectionItem) -> String { "\(mold.name)篆 · \(measure(mold))" }
 
     /// 多大、能烧多久。
     static func measure(_ mold: CollectionItem) -> String {

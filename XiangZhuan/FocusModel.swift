@@ -72,26 +72,15 @@ final class FocusModel {
     private(set) var newChops: [EarnedChop] = []
     /// 每枚印章做到了多少。
     private(set) var chopTally: [String: Int] = [:]
-    /// 有还没展示过的印章，在印谱里等着。
-    private(set) var hasUnseenChops = false
 
     /// 进度跟着日子走，过了一天要重算。打开专注记录时叫一次。
     func reviewChops() { note(records.reviewChops()) }
 
-    private func note(_ review: ChopBook.Review) {
-        chopTally = review.tally
-        hasUnseenChops = records.hasUnseenChops()
-        lookUpFestival()
-    }
-
-    /// 正在过的节日，或者下一个。这一次的印已经得到了就看再下一个。
-    private(set) var festival: ChopIssue?
-    private func lookUpFestival() { festival = ChopBook.festivalIssue(at: ChopClock.now, earned: records.earnedIssues()) }
+    private func note(_ review: ChopBook.Review) { chopTally = review.tally }
 
     func markChopsSeen() {
         records.markChopsSeen()
         newChops = []
-        hasUnseenChops = false
     }
 
     /// 刚烧完这一炉新解锁的东西（收藏品名字，或"快速打篆"），烧完的画面上提示一下。开始下一炉时清空。
@@ -225,10 +214,7 @@ final class FocusModel {
                 update { locked ? $0.didLock(at: now) : $0.didLeave(at: now) }
             },
             didLock: { [weak self] now in self?.update { $0.didLock(at: now, signalDelay: LifecycleMonitor.lockSignalDelay) } },
-            didBecomeActive: { [weak self] now in
-                self?.update { $0.didReturn(at: now) }
-                self?.lookUpFestival()
-            }
+            didBecomeActive: { [weak self] now in self?.update { $0.didReturn(at: now) } }
         ))
     }
 

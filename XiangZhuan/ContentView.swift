@@ -24,10 +24,7 @@ struct ContentView: View {
             VStack(spacing: 20) {
                 Spacer()
                 VStack(spacing: 20) {
-                    if focus.phase == .idle { VStack(spacing: 12) {
-                        festivalLine
-                        MoldPicker()
-                    } } else { VStack(spacing: 6) {
+                    if focus.phase == .idle { MoldPicker() } else { VStack(spacing: 6) {
                         Text(statusText(at: now))
                             .font(.title2.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -70,7 +67,7 @@ struct ContentView: View {
                 didShowPasscodeHint = true
             }
         }
-        .tint(Color(red: 0.80, green: 0.52, blue: 0.25))
+        .tint(.brass)
         .sheet(isPresented: $showRecords) { RecordsView() }
         .sheet(isPresented: $showCollection) { CollectionView() }
         .fullScreenCover(item: $awards) { awards in
@@ -180,12 +177,8 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 Button { showRecords = true } label: {
                     Image(systemName: "calendar")
-                        .overlay(alignment: .topTrailing) {
-                            if focus.hasUnseenChops { Circle().fill(Color.cinnabar).frame(width: 8, height: 8).offset(x: 5, y: -4) }
-                        }
                 }
                 .accessibilityLabel("专注记录")
-                .accessibilityValue(focus.hasUnseenChops ? "有新的印章" : "")
                 Button {
                     focus.dismissUnlocks()
                     showCollection = true
@@ -218,21 +211,6 @@ struct ContentView: View {
             Text("\(hint)，得到「\(next.name)」")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    /// 过节的那几天，还没得到节令印时提一句。
-    @ViewBuilder private var festivalLine: some View {
-        if let issue = focus.festival, issue.isOpen(at: ChopClock.now) {
-            let progress = ChopText.progress(issue.chop, 0, focus.chopTally).map { "（\($0.text)）" } ?? ""
-            Text("\(issue.chop.levels[0].name)印\(progress)，\(ChopText.window(issue))")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Color.cinnabarText)
-                .multilineTextAlignment(.center)
-                // 后面可能正好是香押的柄，垫一块暗底才看得清。
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
         }
     }
 

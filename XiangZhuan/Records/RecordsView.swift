@@ -51,17 +51,12 @@ struct RecordsView: View {
                             Text("这天没有记录").foregroundStyle(.secondary)
                         }
                     } header: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(Self.dayTitle(selectedDay))
-                                Spacer()
-                                Button("显示全部") { self.selectedDay = nil }
-                                    .font(.footnote)
-                                    .tint(.orange)
-                            }
-                            if let group = groups.first(where: { $0.day == selectedDay }) {
-                                Text(Self.dayTotal(group.records)).font(.footnote)
-                            }
+                        HStack {
+                            Text(Self.dayTitle(selectedDay))
+                            Spacer()
+                            Button("显示全部") { self.selectedDay = nil }
+                                .font(.footnote)
+                                .tint(.orange)
                         }
                     }
                 } else {
@@ -69,9 +64,10 @@ struct RecordsView: View {
                         Section {
                             rows(group.records)
                         } header: {
-                            VStack(alignment: .leading, spacing: 2) {
+                            HStack {
                                 Text(Self.dayTitle(group.day))
-                                Text(Self.dayTotal(group.records)).font(.footnote)
+                                Spacer()
+                                Text(Self.dayTotal(group.records)).fontWeight(.regular)
                             }
                             .accessibilityElement(children: .combine)
                         }
@@ -91,23 +87,16 @@ struct RecordsView: View {
         }
     }
 
-    /// 印谱的入口：最近得到的三枚，和一共得到几枚。
+    /// 印谱的入口：最近得到的三枚。
     private var bookLink: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
             : AnyLayout(HStackLayout(spacing: 12))
         return NavigationLink(value: ChopBookLink()) {
             layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("印谱")
-                    Text(Self.bookCount(chops.map(\.earned)))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("印谱")
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
-                    if focus.hasUnseenChops {
-                        Text("新").font(.caption.bold()).fixedSize().padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
-                    }
                     ForEach(chops.prefix(3)) { record in
                         if let chop = record.earned.chop {
                             ChopPrint(chop: chop, level: record.level, size: 28)
@@ -121,24 +110,17 @@ struct RecordsView: View {
         }
     }
 
-    /// 有日子的年年有新的，不算在 15 枚里。
-    private static func bookCount(_ earned: [EarnedChop]) -> String {
-        let dated = Set(earned.filter { $0.chop?.category.isDated == true }.map(\.issueID)).count
-        let permanent = Set(earned.map(\.issueID)).count - dated
-        return "\(permanent) / \(ChopBook.all.count) 枚" + (dated > 0 ? "，月令节令 \(dated) 枚" : "")
-    }
-
     private func rows(_ records: [FocusRecord]) -> some View {
         ForEach(records) { record in
             NavigationLink(value: record) { RecordRow(record: record) }
         }
     }
 
-    /// 这天烧完了几炉、一共多久。和上面的累计一样，熄灭的不算。
+    /// 这天一共多久。只烧完一炉的不用再加。和上面的累计一样，熄灭的不算。
     private static func dayTotal(_ records: [FocusRecord]) -> String {
         let completed = records.map(\.result).filter { $0.outcome == .completed }
-        guard !completed.isEmpty else { return "没有烧完的香" }
-        return "烧完 \(completed.count) 炉 · 专注 \(RecordText.duration(completed.reduce(0) { $0 + $1.burnedDuration }))"
+        guard completed.count > 1 else { return "" }
+        return RecordText.duration(completed.reduce(0) { $0 + $1.burnedDuration })
     }
 
     /// 不到一小时显示分钟，否则显示一位小数的小时数，比如 2.5 小时。
@@ -168,7 +150,10 @@ private struct StatCell: View {
                 Text(value).font(.title.bold().monospacedDigit())
                 Text(unit).font(.footnote).foregroundStyle(.secondary)
             }
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            // 字很大时缩一点，数字不拆成两行。
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -192,20 +177,17 @@ private struct RecordRow: View {
                 .saturation(completed ? 1 : 0.4)
                 .opacity(completed ? 1 : 0.6)
             VStack(alignment: .leading, spacing: 2) {
-                Text(RecordText.title(record))
+                Text(RecordText.title(record)).foregroundStyle(completed ? .primary : .secondary)
                 Text(caption(result))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                Text(RecordText.burned(result))
-                    .monospacedDigit()
-                    .accessibilityLabel(RecordText.spokenBurned(result))
-                    .foregroundStyle(completed ? .primary : .secondary)
-                OutcomeLabel(outcome: result.outcome)
-                    .font(.caption)
-            }
+            // 灭了的整行是灰的，写着"12 / 25 分钟"，不用再说一遍。
+            Text(RecordText.burned(result))
+                .monospacedDigit()
+                .accessibilityLabel("\(RecordText.spokenBurned(result))，\(completed ? "烧完了" : "香灭了")")
+                .foregroundStyle(completed ? .primary : .secondary)
         }
         .accessibilityElement(children: .combine)
     }

@@ -47,40 +47,40 @@ struct ChopBookView: View {
         return Array(mine.dropFirst().filter { $0.chop?.category.isDated != true || seen.insert($0.issueID).inserted }.prefix(3))
     }
 
+    private func earned(_ category: ChopCategory) -> [EarnedChop] {
+        records.map(\.earned).filter { $0.chop?.category == category }
+    }
+
     private func card(_ category: ChopCategory) -> some View {
-        let chops = ChopBook.chops(in: category), ids = Set(chops.map(\.id))
-        let mine = records.map(\.earned).filter { ids.contains($0.chopID) }
+        let chops = ChopBook.chops(in: category), mine = earned(category)
         let issues = Set(mine.map(\.issueID)), count = issues.count
         // 有日子的年年有新的，没有总数。
-        let total = category.isDated ? "\(count) 枚" : "\(count)/\(chops.count)"
-        return VStack(alignment: .leading, spacing: 8) {
+        let total = category.isDated ? "\(count)" : "\(count)/\(chops.count)"
+        let latest = mine.first
+        // 同一排的两张卡片一样高：旁边那张有小印，这张没有也留着位置；都没有就不留。
+        let all = ChopCategory.allCases, place = all.firstIndex(of: category) ?? 0
+        let neighbors = typeSize.isAccessibilitySize ? [category] : all.indices.filter { $0 / 2 == place / 2 }.map { all[$0] }
+        let hasPrints = neighbors.contains { !Self.earlier(earned($0)).isEmpty }
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(category.title).font(.headline)
                 Spacer()
-                Text(total).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(total).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if let latest = mine.first, let chop = latest.chop {
-                ChopPhoto(chop: chop, level: latest.level)
-                Text(chop.levels[latest.level].name).font(.subheadline.weight(.semibold))
-                Text(ChopText.day(latest.date)).font(.caption).foregroundStyle(.secondary)
-            } else {
-                let current = ChopSlot.current(category, earned: issues)
-                ChopPhoto(chop: current?.chop ?? chops[0], level: nil)
-                Text("还没有得到").font(.subheadline).foregroundStyle(.secondary)
-                // 有日子的说一声眼前是哪一枚。
-                Text(current?.issue.map { "\($0.chop.levels[0].name)，\(ChopText.window($0))" } ?? " ").font(.caption).foregroundStyle(.secondary)
-            }
-            // 之前得到的三枚。没有也留着位置，两列才对得齐。
-            HStack(spacing: 6) {
-                ForEach(Self.earlier(mine)) { earned in
-                    if let chop = earned.chop {
-                        ChopPrint(chop: chop, level: earned.level, size: 26)
-                            .padding(4)
-                            .background(Color.xuan, in: .rect(cornerRadius: 6))
+            ChopPhoto(chop: latest?.chop ?? ChopSlot.current(category, earned: issues)?.chop ?? chops[0], level: latest?.level)
+            // 之前得到的三枚。
+            if hasPrints {
+                HStack(spacing: 6) {
+                    ForEach(Self.earlier(mine)) { earned in
+                        if let chop = earned.chop {
+                            ChopPrint(chop: chop, level: earned.level, size: 26)
+                                .padding(4)
+                                .background(Color.xuan, in: .rect(cornerRadius: 6))
+                        }
                     }
                 }
+                .frame(minHeight: 34)
             }
-            .frame(minHeight: 34)
         }
         .padding(12)
         .background(.white.opacity(0.06), in: .rect(cornerRadius: 20))
@@ -134,11 +134,8 @@ struct ChopShelfView: View {
         guard category.isDated else { return [Shelf(slots: ChopBook.chops(in: category).map { ChopSlot($0) })] }
         let mine = records.map(\.earned).filter { $0.chop?.category == category }.sorted { $0.date > $1.date }
         let current = ChopSlot.current(category, earned: Set(mine.map(\.issueID)))
-        var list: [Shelf] = []
-        if let current {
-            let isOpen = current.issue?.isOpen(at: ChopClock.now) ?? false
-            list.append(Shelf(title: category == .monthly ? "这个月" : isOpen ? "正在过节" : "下一个节日", slots: [current]))
-        }
+        // 眼前这一枚不加标题：旁边写着哪天开始、还剩几天。
+        var list = current.map { [Shelf(slots: [$0])] } ?? []
         for each in mine where each.issueID != current?.id {
             guard let chop = each.chop else { continue }
             let title = "\(each.occasion) 年", slot = ChopSlot(chop, occasion: each.occasion)
@@ -157,25 +154,34 @@ struct ChopShelfView: View {
             ChopPhoto(chop: chop, level: history.level)
                 .saturation(history.level == nil ? 0.7 : 1)
                 .brightness(history.level == nil ? -0.06 : 0)
-            if let level = history.level, let latest = history.earned.last {
-                Text(chop.levels[level].name).font(.subheadline.weight(.semibold))
-                Text(chop.category == .monthly ? "\(ChopText.rank(chop, level)) · \(ChopText.day(latest.date))"
-                     : history.earned.count > 1 && chop.renewal != .once ? "得过 \(history.earned.count) 次" : ChopText.day(latest.date))
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(chop.riddle == nil ? chop.levels[0].name : "锦盒").font(.subheadline.weight(.semibold))
-                Text(chop.riddle ?? chop.levels[0].rule).font(.caption).foregroundStyle(.secondary)
-                if let issue = history.slot.issue { Text(ChopText.window(issue)).font(.caption).foregroundStyle(Color.cinnabarText) }
+            HStack(alignment: .firstTextBaseline) {
+                Text(history.level.map { chop.levels[$0].name } ?? (chop.riddle == nil ? chop.levels[0].name : "锦盒"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                Text(Self.aside(history)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
+            if history.level == nil {
+                Text(chop.riddle ?? chop.levels[0].rule).font(.caption).foregroundStyle(.secondary)
+            }
+            // 数字点开再看，这里一条线就知道差多少。
             if history.isLive, let next = history.nextLevel, let progress = ChopText.progress(chop, next, focus.chopTally) {
-                ProgressView(value: Double(progress.done), total: Double(progress.goal)).tint(.cinnabar)
-                Text(history.level == nil ? progress.text : "\(ChopText.rank(chop, next))：\(progress.text)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                ProgressView(value: Double(progress.done), total: Double(progress.goal))
+                    .tint(.brass)
+                    .accessibilityLabel(ChopText.rank(chop, next))
+                    .accessibilityValue(progress.text)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint(history.level == nil ? "还没有得到" : "")
+    }
+
+    /// 名字右边那几个字：没得到的写日子，得过好几次的写次数。
+    private static func aside(_ history: ChopHistory) -> String {
+        if history.level == nil { return history.slot.issue.map { ChopText.window($0) } ?? "" }
+        // 月令印的几次是升档，看印材就知道。
+        let repeats = history.chop.renewal != .once && !history.chop.category.isDated && history.earned.count > 1
+        return repeats ? "×\(history.earned.count)" : ""
     }
 }

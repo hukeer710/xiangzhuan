@@ -47,7 +47,7 @@ struct CollectionView: View {
                 }
             }
         }
-        .tint(Color(red: 0.80, green: 0.52, blue: 0.25))
+        .tint(.brass)
     }
 
     // MARK: - 展台

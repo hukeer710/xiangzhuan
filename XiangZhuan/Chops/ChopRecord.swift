@@ -62,18 +62,9 @@ extension RecordStore {
         return review
     }
 
-    /// 得到过哪几枚（`EarnedChop.issueID`）。
-    func earnedIssues() -> Set<String> {
-        Set(((try? context.fetch(FetchDescriptor<ChopRecord>())) ?? []).map(\.earned.issueID))
-    }
-
     /// 展示过了。
     func markChopsSeen() {
         for record in (try? context.fetch(FetchDescriptor<ChopRecord>(predicate: #Predicate { !$0.isSeen }))) ?? [] { record.isSeen = true }
         try? context.save()
-    }
-
-    func hasUnseenChops() -> Bool {
-        ((try? context.fetchCount(FetchDescriptor<ChopRecord>(predicate: #Predicate { !$0.isSeen }))) ?? 0) > 0
     }
 }

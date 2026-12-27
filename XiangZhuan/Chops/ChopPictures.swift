@@ -3,10 +3,10 @@ import SwiftUI
 import UIKit
 
 extension Color {
-    /// 印泥的朱红。
+    /// 按钮和进度条的黄铜色，整个 App 一样。
+    static let brass = Color(red: 0.80, green: 0.52, blue: 0.25)
+    /// 印泥的朱红。只用来画印文，文字和按钮不用。
     static let cinnabar = Color(red: 0.72, green: 0.22, blue: 0.16)
-    /// 写在深色底上的小字用的红，比印泥亮一些才看得清。
-    static let cinnabarText = Color(red: 0.93, green: 0.46, blue: 0.36)
     /// 宣纸。
     static let xuan = Color(red: 0.90, green: 0.86, blue: 0.78)
 }
@@ -72,10 +72,10 @@ struct ChopPrint: View {
 enum ChopText {
     static func day(_ date: Date) -> String { date.formatted(.dateTime.year().month().day()) }
 
-    /// 哪天开始、还剩几天。
+    /// 还没到的写哪天开始，正在过的写还剩几天。
     static func window(_ issue: ChopIssue, now: Date = ChopClock.now) -> String {
         let monthDay = Date.FormatStyle.dateTime.month().day()
-        if now < issue.window.start { return "\(issue.window.start.formatted(monthDay))开始" }
+        if now < issue.window.start { return issue.window.start.formatted(monthDay) }
         guard issue.isOpen(at: now) else { return "\(issue.occasion) 年" }
         let left = issue.daysLeft(at: now)
         return left == 1 ? "最后一天" : "还有 \(left) 天"
