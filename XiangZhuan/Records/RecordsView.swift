@@ -6,6 +6,9 @@ import SwiftUI
 /// 在月历上点一天，下面就只列那天的；再点一次恢复全部。
 struct RecordsView: View {
     @Query(sort: \FocusRecord.endedAt, order: .reverse) private var records: [FocusRecord]
+    @Query(sort: \ChopRecord.earnedAt, order: .reverse) private var chops: [ChopRecord]
+    @Environment(FocusModel.self) private var focus
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State private var selectedDay: Date?
 
@@ -37,6 +40,8 @@ struct RecordsView: View {
                         FocusCalendarView(results: results, selectedDay: $selectedDay)
                     }
                 }
+
+                Section { bookLink }
 
                 if let selectedDay {
                     Section {
@@ -73,14 +78,46 @@ struct RecordsView: View {
                     }
                 }
             }
+            .navigationDestination(for: ChopBookLink.self) { _ in ChopBookView() }
             .navigationDestination(for: FocusRecord.self) { RecordDetailView(record: $0) }
             .navigationTitle("专注记录")
+            .onAppear { focus.reviewChops() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// 印谱的入口：最近得到的三枚，和一共得到几枚。
+    private var bookLink: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return NavigationLink(value: ChopBookLink()) {
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("印谱")
+                    Text("得到 \(Set(chops.map(\.chopID)).count) / \(ChopBook.all.count) 枚")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                HStack(spacing: 12) {
+                    if focus.hasUnseenChops {
+                        Text("新").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
+                    }
+                    ForEach(chops.prefix(3)) { record in
+                        if let chop = record.earned.chop {
+                            ChopPrint(chop: chop, level: record.level, size: 28)
+                                .padding(4)
+                                .background(Color.xuan, in: .rect(cornerRadius: 6))
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -110,6 +147,8 @@ struct RecordsView: View {
         return day.formatted(.dateTime.month().day().weekday())
     }
 }
+
+private struct ChopBookLink: Hashable {}
 
 private struct StatCell: View {
     var value: String
@@ -231,8 +270,4 @@ enum RecordText {
         guard m >= 60 else { return minutes(seconds) }
         return m % 60 == 0 ? "\(m / 60) 小时" : "\(m / 60) 小时 \(m % 60) 分钟"
     }
-}
-
-#Preview {
-    RecordsView().modelContainer(for: FocusRecord.self, inMemory: true)
 }

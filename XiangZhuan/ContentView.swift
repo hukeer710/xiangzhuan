@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var showPasscodeHint = false
     @State private var showRecords = false
     @State private var showCollection = false
+    @State private var awards: ChopAwards?
+    @Environment(\.scenePhase) private var scenePhase
     /// 整个屏幕的高度，和上下两组控件的边界（屏幕坐标）。
     @State private var screenHeight: CGFloat = 0
     @State private var topBarEnd: CGFloat = 0
@@ -68,6 +70,19 @@ struct ContentView: View {
         .tint(Color(red: 0.80, green: 0.52, blue: 0.25))
         .sheet(isPresented: $showRecords) { RecordsView() }
         .sheet(isPresented: $showCollection) { CollectionView() }
+        .fullScreenCover(item: $awards) { awards in
+            ChopAwardView(awards: awards) {
+                focus.markChopsSeen()
+                self.awards = nil
+            }
+        }
+        // 先让人看到平时烧完的画面，再盖印。锁屏时烧完的，等回来了再说。
+        .task(id: scenePhase == .active ? focus.newChops : []) {
+            guard !focus.newChops.isEmpty, scenePhase == .active else { return }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled, !showRecords, !showCollection else { return }
+            awards = ChopAwards(focus.newChops)
+        }
         .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
             Button("知道了") {}
         } message: {
@@ -162,8 +177,12 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 Button { showRecords = true } label: {
                     Image(systemName: "calendar")
+                        .overlay(alignment: .topTrailing) {
+                            if focus.hasUnseenChops { Circle().fill(Color.cinnabar).frame(width: 8, height: 8).offset(x: 5, y: -4) }
+                        }
                 }
                 .accessibilityLabel("专注记录")
+                .accessibilityValue(focus.hasUnseenChops ? "有新的印章" : "")
                 Button {
                     focus.dismissUnlocks()
                     showCollection = true
@@ -293,7 +312,7 @@ private struct RitualSteps: View {
 }
 
 #Preview {
-    let container = try! ModelContainer(for: FocusRecord.self, configurations: .init(isStoredInMemoryOnly: true))
+    let container = try! ModelContainer(for: FocusRecord.self, ChopRecord.self, configurations: .init(isStoredInMemoryOnly: true))
     ContentView()
         .environment(FocusModel(records: container.mainContext))
         .modelContainer(container)

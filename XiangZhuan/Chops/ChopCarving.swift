@@ -14,6 +14,11 @@ enum ChopCarving {
     static func size(_ form: ChopForm) -> CGSize {
         switch form {
         case .tile: CGSize(width: 26, height: 26)
+        case .plain: CGSize(width: 22, height: 22)
+        case .round: CGSize(width: 24, height: 24)
+        case .gourd: CGSize(width: 22, height: 34)
+        case .beast: CGSize(width: 31, height: 31)
+        case .casket: CGSize(width: CGFloat(ChopSolid.casketHalf.x) * 2, height: CGFloat(ChopSolid.casketHalf.y) * 2)
         case .blossom: CGSize(width: 19, height: 32)
         case .boulder: CGSize(width: 35, height: 30)
         }
@@ -22,18 +27,33 @@ enum ChopCarving {
     /// 印面的轮廓。
     static func outline(_ form: ChopForm) -> CGPath {
         switch form {
-        case .tile, .blossom:
+        case .tile, .blossom, .plain, .beast, .casket:
             let s = size(form)
             return CGPath(roundedRect: CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height), cornerWidth: 1.1, cornerHeight: 1.1, transform: nil)
-        case .boulder:
-            let path = CGMutablePath()
+        case .boulder, .round, .gourd:
+            let path = CGMutablePath(), solid = solid(form)
             path.addLines(between: (0..<220).map {
-                let a = Float($0) / 220 * 2 * .pi, r = ChopBoulder.reach(a) * 1000
+                let a = Float($0) / 220 * 2 * .pi, r = solid.reach(a)
                 return CGPoint(x: CGFloat(cos(a) * r), y: CGFloat(sin(a) * r))
             })
             path.closeSubpath()
             return path
         }
+    }
+
+    static func solid(_ form: ChopForm) -> ChopSolid {
+        let size = size(form), half = SIMD2(Float(size.width), Float(size.height)) / 2
+        let shape: ChopSolid.Form = switch form {
+        case .plain: .plain
+        case .tile: .tile
+        case .round: .round
+        case .gourd: .gourd
+        case .beast: .beast
+        case .blossom: .blossom
+        case .boulder: .boulder
+        case .casket: .casket
+        }
+        return ChopSolid(shape, half: half)
     }
 
     /// 沾得到印泥的部分，也就是没刻掉的部分。
@@ -43,6 +63,11 @@ enum ChopCarving {
         guard face.isRed else { return outer.subtracting(text, using: .winding) }
         // 朱文：留一道边框，字和边框之间空开。
         let s = size(form), wall: CGFloat = 1.25
+        if form == .gourd {
+            // 腰是凹进去的，整个缩小的话边框会粗细不匀，所以沿着轮廓描。
+            let band = outline(form).copy(strokingWithWidth: wall * 2, lineCap: .round, lineJoin: .round, miterLimit: 2)
+            return outer.intersection(worn(band, by: 0.12, seed: 3), using: .winding).union(text, using: .winding)
+        }
         var inset = CGAffineTransform(scaleX: 1 - 2 * wall / s.width, y: 1 - 2 * wall / s.height)
         let inner = outer.copy(using: &inset) ?? outer
         return outer.subtracting(inner, using: .winding).union(text, using: .winding)
@@ -51,18 +76,26 @@ enum ChopCarving {
     /// 字的笔画。
     private static func glyphs(_ form: ChopForm, _ face: ChopDesign.Face) -> CGPath {
         let s = size(form)
-        let margin: CGFloat = form == .boulder ? 6.6 : face.isRed ? 3.1 : 2.9
-        let width: CGFloat = face.isRed ? 1.25 : 2.05
+        let margin: CGFloat = switch form {
+        case .boulder: 6.6
+        case .round: 4.4
+        case .beast: 3.5
+        default: face.isRed ? 3.1 : 2.9
+        }
+        let full: CGFloat = (face.isRed ? 1.25 : 2.05) * (form == .beast ? 1.15 : 1)
         let area = CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height).insetBy(dx: margin, dy: margin)
         let text = Array(face.text), gap: CGFloat = face.isRed ? 1.9 : 1.5
         let n = CGFloat(text.count)
-        let line = CGMutablePath()
+        var cells: [(character: Character, box: CGRect)] = []
         let shares = text.map { CGFloat(ChopGlyph.breadth($0)) }, whole = shares.reduce(0, +)
         var right = area.maxX
         for (i, character) in text.enumerated() {
             // 竖长的印从上往下读，方的从右往左读。
             let cell: CGRect
-            if form == .blossom {
+            if form == .gourd {
+                // 上下两个圆里各一个字，下面的大一些。
+                cell = i == 0 ? CGRect(x: -5.0, y: -14.2, width: 10, height: 10.2) : CGRect(x: -7.0, y: -0.6, width: 14, height: 13.4)
+            } else if form == .blossom {
                 let h = (area.height - gap * (n - 1)) / n
                 cell = CGRect(x: area.minX, y: area.minY + CGFloat(i) * (h + gap), width: area.width, height: h)
             } else {
@@ -70,13 +103,21 @@ enum ChopCarving {
                 cell = CGRect(x: right - w, y: area.minY, width: w, height: area.height)
                 right -= w + gap
             }
+            cells.append((character, cell))
+        }
+        // 笔画密的字整枚都刻细一点，不然挤成一团。
+        let width = cells.map { cell in
+            CGFloat(ChopGlyph.tightest(cell.character, in: SIMD2(Float(cell.box.width - full), Float(cell.box.height - full)))) * 0.6
+        }.reduce(full, min)
+        let line = CGMutablePath()
+        for (character, cell) in cells {
             let inside = cell.insetBy(dx: width / 2, dy: width / 2)
             for stroke in ChopGlyph.strokes(character) ?? [] {
                 add(stroke.map { CGPoint(x: inside.minX + CGFloat($0.x) * inside.width, y: inside.minY + CGFloat($0.y) * inside.height) }, corner: width * 0.55, to: line)
             }
         }
         let fat = line.copy(strokingWithWidth: width, lineCap: .square, lineJoin: .round, miterLimit: 2).normalized(using: .winding)
-        return worn(fat, by: face.isRed ? 0.10 : 0.15, seed: 11)
+        return worn(fat, by: min(face.isRed ? 0.10 : 0.15, width * 0.09), seed: 11)
     }
 
     /// 一笔，转角略圆。

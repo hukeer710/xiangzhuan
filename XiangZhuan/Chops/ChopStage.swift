@@ -16,12 +16,20 @@ final class ChopStage: RenderedStage {
     var onTurnOver: (Bool) -> Void = { _ in }
 
     /// 印章放大多少倍。太小的东西影子会糊。
-    private var zoom: Float { shown?.design.form == .boulder ? 6 : 7 }
+    private var zoom: Float {
+        switch shown?.design.form {
+        case .plain: 6.2
+        case .round, .casket: 6.8
+        case .gourd, .boulder: 6
+        case .beast: 5.7
+        case .tile, .blossom, nil: 7
+        }
+    }
     /// 印文盖在哪里，印章平时站在哪里。
     private static let mark = SIMD3<Float>(0.118, 0.0008, 0.115)
     private static let home = SIMD3<Float>(-0.108, 0.001, -0.045)
     /// 翻过来看印面时停在哪里。
-    private static let held = SIMD3<Float>(-0.03, 0.24, 0.02)
+    private static let held = SIMD3<Float>(-0.03, 0.215, 0.02)
     private static let elevation: Float = 34 * .pi / 180
 
     private let ibl = Entity()
@@ -33,7 +41,9 @@ final class ChopStage: RenderedStage {
     private var making: Task<Void, Never>?
     private var assets: SceneAssets?
     private var built: [String: Entity] = [:]
-    private var shown: (design: ChopDesign, grade: ChopGrade)?
+    private var shown: ChopExhibit?
+    /// 摆好以后自己盖一个印，给刚得到的印章用。
+    private var stampsOnArrival = false
 
     /// 绕竖轴转了多少。
     private var yaw: Float = -0.52
@@ -92,46 +102,58 @@ final class ChopStage: RenderedStage {
         lamp.components.set(light)
         lamp.components.set(SpotLightComponent.Shadow())
         root.addChild(lamp)
-        if let shown { place(shown.design, shown.grade) }
+        // 印章还没算好时，灯也要先摆好。
+        pose()
+        if let shown { place(shown) }
     }
 
-    func show(_ design: ChopDesign, _ grade: ChopGrade) {
-        if let shown, shown.design.id == design.id, shown.grade == grade { return }
-        if shown?.design.id != design.id { (yaw, tip, wantedTip, sway) = (-0.52, 0, 0, 0) }
-        stamping = nil
-        shown = (design, grade)
-        place(design, grade)
+    /// - Parameter stamping: 摆好以后自己盖一个印。
+    func show(_ exhibit: ChopExhibit, stamping: Bool = false) {
+        guard exhibit != shown else { return }
+        // 同一枚换一档，保持原来的角度。
+        if shown?.design != exhibit.design { (yaw, tip, wantedTip, sway) = (-0.52, 0, 0, 0) }
+        self.stamping = nil
+        stampsOnArrival = stamping
+        shown = exhibit
+        place(exhibit)
     }
 
-    private func place(_ design: ChopDesign, _ grade: ChopGrade) {
+    private func place(_ exhibit: ChopExhibit) {
         guard let assets else { return }
-        let key = "\(design.id)/\(grade.rawValue)"
         // 算一枚要一小会儿。先留着上一枚，算好了再换。
         making?.cancel()
         making = Task {
-            var chop = built[key]
+            var chop = built[exhibit.id]
             if chop == nil {
-                chop = await ChopModel.make(design, grade, assets: assets)
+                chop = await ChopModel.make(exhibit, assets: assets)
                 if built.count >= 6 { built.removeAll() }
-                built[key] = chop
+                built[exhibit.id] = chop
             }
             guard !Task.isCancelled, let chop else { return }
-            reveal(chop, design, grade, assets)
+            reveal(chop, exhibit, assets)
         }
     }
 
-    private func reveal(_ chop: Entity, _ design: ChopDesign, _ grade: ChopGrade, _ assets: SceneAssets) {
+    private func reveal(_ chop: Entity, _ exhibit: ChopExhibit, _ assets: SceneAssets) {
         for old in Array(holder.children) { old.removeFromParent() }
         holder.addChild(chop)
         Studio.receiveEnvironment(chop, from: ibl)
-        contact.model = ChopModel.contactShadow(design.form, assets: assets)?.model
-        let size = ChopCarving.size(design.form)
+        let form = exhibit.design.form
+        contact.model = ChopModel.contactShadow(form, assets: assets)?.model
+        let size = ChopCarving.size(form)
         let side = Float(max(size.width, size.height) * ChopCarving.margin) / 1000 * zoom
-        if let image = ChopCarving.impression(design.form, design.face(grade)),
+        if exhibit.state == .carved, let image = ChopCarving.impression(form, exhibit.design.face(exhibit.grade)),
            let mask = try? TextureResource(image: image, options: .init(semantic: .raw)) {
             print.model = ModelComponent(mesh: .generatePlane(width: side, depth: side), materials: [assets.stain(UIColor(red: 0.72, green: 0.13, blue: 0.085, alpha: 1), mask: mask)])
+        } else {
+            print.model = nil
         }
+        print.isEnabled = true
         pose()
+        if stampsOnArrival {
+            stampsOnArrival = false
+            stamp()
+        }
     }
 
     // MARK: - 手
@@ -162,8 +184,14 @@ final class ChopStage: RenderedStage {
 
     /// 盖一个印：拿起来，压下去，再放回原处。
     func stamp() {
-        guard stamping == nil, shown != nil else { return }
+        guard stamping == nil, shown?.state == .carved else { return }
         wantedTip = 0
+        if reducesMotion {
+            tip = 0
+            pose()
+            onContact()
+            return
+        }
         hasTouchedPaper = false
         stamping = 0
         // 先把上一个印拿掉，好看清这一个是怎么盖出来的。
@@ -229,8 +257,9 @@ final class ChopStage: RenderedStage {
 
 /// 展台的画面。拖动转着看，按住不放就盖印。
 struct ChopStageView: View {
-    var design: ChopDesign
-    var grade: ChopGrade
+    var exhibit: ChopExhibit
+    /// 摆好以后自己盖一个印。
+    var stamping = false
     let stage: ChopStage
     let scene: IncenseScene
 
@@ -239,7 +268,7 @@ struct ChopStageView: View {
     @State private var last: CGSize?
 
     var body: some View {
-        ChopCanvas(stage: stage, design: design, grade: grade, reducesMotion: reduceMotion)
+        ChopCanvas(stage: stage, exhibit: exhibit, stamping: stamping, reducesMotion: reduceMotion)
             .task {
                 stage.setUp(await scene.loadAssets())
                 withAnimation(.easeOut(duration: 0.3)) { isReady = true }
@@ -260,22 +289,21 @@ struct ChopStageView: View {
                         stage.release()
                     }
             )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(design.face(grade).name)，\(grade.name)")
-            .accessibilityAddTraits(.isImage)
+            // 名字和条件都写在下面，画面本身不用读。
+            .accessibilityHidden(true)
     }
 }
 
 private struct ChopCanvas: UIViewRepresentable {
     let stage: ChopStage
-    var design: ChopDesign
-    var grade: ChopGrade
+    var exhibit: ChopExhibit
+    var stamping: Bool
     var reducesMotion: Bool
 
     func makeUIView(context: Context) -> RenderView { RenderView(stage: stage, isOpaque: true) }
 
     func updateUIView(_ view: RenderView, context: Context) {
         stage.reducesMotion = reducesMotion
-        stage.show(design, grade)
+        stage.show(exhibit, stamping: stamping)
     }
 }

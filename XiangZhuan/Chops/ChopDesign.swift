@@ -1,4 +1,4 @@
-import CoreGraphics
+import FocusEngine
 import Foundation
 import IncenseGeometry
 
@@ -17,38 +17,42 @@ enum ChopGrade: Int, CaseIterable, Identifiable {
 }
 
 /// 印章的外形。每一类印章用一种，不看字也能分清。
-enum ChopForm {
-    /// 方章，瓦钮：顶上一道拱起的瓦片。坚持类。
+enum ChopForm: String {
+    /// 素方章，没有钮。手艺。
+    case plain
+    /// 方章，瓦钮：顶上一道拱起的瓦片。坚持。
     case tile
+    /// 圆章。时辰。
+    case round
+    /// 葫芦形章。搭配。
+    case gourd
+    /// 大方章，狮钮。里程。
+    case beast
     /// 长方章，顶上刻当月的花。月令。
     case blossom
     /// 随形章，保留石头原来的样子。节令。
     case boulder
+    /// 不是印章，是装印章的锦盒：条件没写明的，得到之前只看得到它。
+    case casket
 }
 
 /// 一枚印章长什么样、刻什么字。
-struct ChopDesign: Identifiable {
-    /// 其中一档刻的内容。
-    struct Face {
-        var name: String
-        var rule: String
-        /// 印文，按读的顺序。
+struct ChopDesign: Equatable {
+    /// 其中一档的印面。
+    struct Face: Equatable {
+        /// 印文，按读的顺序。用繁体。
         var text: String
         /// 朱文：字是红的；白文：字是白的，四周是红的。
         var isRed: Bool
+        init(_ text: String, red: Bool) { (self.text, isRed) = (text, red) }
     }
 
-    var id: String
-    var category: String
     var form: ChopForm
     /// 石印用的石料。
     var stone: ChopSkin
     /// 能升级的有三档，不能升级的只有石印一档。
     var faces: [Face]
-    /// 边款，从右往左一列列刻。用繁体：宋体的字库里没有几个简化字，刻在石头上也更像样。
-    var note: [String]
 
-    var grades: [ChopGrade] { Array(ChopGrade.allCases.prefix(faces.count)) }
     func skin(_ grade: ChopGrade) -> ChopSkin {
         switch grade {
         case .stone: stone
@@ -60,30 +64,92 @@ struct ChopDesign: Identifiable {
 }
 
 extension ChopDesign {
-    /// 先看样子的三枚。日期是举例。
-    static let samples = [
-        ChopDesign(
-            id: "days", category: "坚持", form: .tile, stone: .qingtian,
-            faces: [
-                Face(name: "七日", rule: "连续 7 天，每天至少烧完一炉", text: "七日", isRed: false),
-                Face(name: "三旬", rule: "连续 30 天，每天至少烧完一炉", text: "三旬", isRed: true),
-                Face(name: "百日", rule: "连续 100 天，每天至少烧完一炉", text: "百日", isRed: false),
-            ],
-            note: ["二〇二七年一月二日", "蓮花一爐二十五分"]
-        ),
-        ChopDesign(
-            id: "month.8", category: "月令", form: .blossom, stone: .furong,
-            faces: [
-                Face(name: "桂月", rule: "8 月烧完 3 种不同的图案", text: "桂月", isRed: true),
-                Face(name: "桂月", rule: "8 月烧完 5 种不同的图案", text: "桂月", isRed: true),
-                Face(name: "桂月", rule: "8 月烧完 8 种不同的图案", text: "桂月", isRed: true),
-            ],
-            note: ["二〇二七年桂月", "八樣"]
-        ),
-        ChopDesign(
-            id: "festival.newyear", category: "节令", form: .boulder, stone: .jixue,
-            faces: [Face(name: "元旦", rule: "12 月 31 日到 1 月 1 日之间烧完一炉", text: "元旦", isRed: false)],
-            note: ["二〇二七年元旦", "祥雲一爐"]
-        ),
-    ]
+    init(_ chop: Chop) {
+        (form, stone) = switch chop.category {
+        case .craft: (.plain, .jiangyou)
+        case .constancy: (.tile, .qingtian)
+        case .hours: (.round, .baifurong)
+        case .pairing: (.gourd, .zitan)
+        case .milestone: (.beast, .niujiao)
+        }
+        // 笔画密的用朱文，线细也清楚；笔画少的用白文，才压得住。
+        faces = switch chop.id {
+        case "first": [Face("初香", red: true)]
+        case "six": [Face("六合", red: false)]
+        case "breath": [Face("一氣", red: true), Face("長氣", red: true), Face("不息", red: false)]
+        case "hands": [Face("百工", red: false), Face("巧工", red: false), Face("神工", red: true)]
+        case "days": [Face("七日", red: false), Face("三旬", red: true), Face("百日", red: false)]
+        case "unbroken": [Face("無滅", red: true)]
+        case "moon": [Face("月圓", red: false)]
+        case "rekindle": [Face("重燃", red: true)]
+        case "dawn": [Face("曉香", red: true)]
+        case "seasons": [Face("四時", red: true)]
+        // 葫芦上下各刻一个字，四个字放不下，取要紧的两个。
+        case "rain": [Face("天青", red: true)]
+        case "study": [Face("寒夜", red: true)]
+        case "hours.100": [Face("百時", red: false)]
+        case "hours.300": [Face("三百", red: false)]
+        case "hours.1000": [Face("千時", red: true)]
+        default: [Face("", red: true)]
+        }
+    }
+}
+
+/// 摆出来看的一件东西。
+struct ChopExhibit: Equatable {
+    enum State { case carved, blank }
+
+    var id: String
+    var design: ChopDesign
+    var grade: ChopGrade
+    /// 还没得到的是一块没刻字的石料。
+    var state: State
+    /// 边款，分成几小段：哪年、几月几日、什么图案、多久。
+    var note: [String]
+
+    /// 得到过的一枚。
+    init?(_ earned: EarnedChop) {
+        guard let chop = earned.chop, let grade = ChopGrade(rawValue: earned.level) else { return nil }
+        (id, design, self.grade, state, note) = (earned.id, ChopDesign(chop), grade, .carved, ChopInscription.note(earned))
+    }
+
+    /// 还没得到的：石料，或者合着的锦盒。
+    init(blank chop: Chop) {
+        var design = ChopDesign(chop)
+        if chop.riddle != nil { (design.form, design.stone) = (.casket, .brocade) }
+        (id, self.design, grade, state, note) = ("blank/\(design.form)", design, .stone, .blank, [])
+    }
+
+    init(id: String, design: ChopDesign, grade: ChopGrade, note: [String]) {
+        (self.id, self.design, self.grade, self.note, state) = (id, design, grade, note, .carved)
+    }
+}
+
+/// 边款上的字。古人在印章侧面刻日期和缘由。
+/// 用繁体：宋体的字库里没有几个简化字，刻在石头上也更像样。
+enum ChopInscription {
+    static func note(_ earned: EarnedChop, calendar: Calendar = Calendar(identifier: .gregorian)) -> [String] {
+        let day = calendar.dateComponents([.year, .month, .day], from: earned.date)
+        let digits = Array("〇一二三四五六七八九")
+        let year = String(String(day.year ?? 0).compactMap { $0.wholeNumberValue.map { digits[$0] } })
+        let mold = Catalog.item(id: earned.mold)?.name ?? "香"
+        let minutes = FocusStats.wholeMinutes(earned.duration)
+        return ["\(year)年", "\(number(day.month ?? 1))月\(number(day.day ?? 1))日", "\(traditional(mold))一爐", minutes > 0 ? "\(number(minutes))分" : ""]
+            .filter { !$0.isEmpty }
+    }
+
+    /// 25 → 二十五，105 → 一百零五。只用得到三位数。
+    static func number(_ n: Int) -> String {
+        let digits = Array("零一二三四五六七八九").map(String.init)
+        guard n < 1000 else { return "\(n)" }
+        let (h, t, o) = (n / 100, n / 10 % 10, n % 10)
+        var s = h > 0 ? digits[h] + "百" : ""
+        if t > 0 { s += (t == 1 && h == 0 ? "" : digits[t]) + "十" } else if h > 0, o > 0 { s += "零" }
+        if o > 0 || s.isEmpty { s += digits[o] }
+        return s
+    }
+
+    static func traditional(_ text: String) -> String {
+        text.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? text
+    }
 }

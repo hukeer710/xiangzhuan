@@ -8,10 +8,23 @@ struct XiangZhuanApp: App {
 
     init() {
         // 记录库打不开（比如磁盘满）时退回内存库：App 照常能用，只是这次的记录不会保存。
-        let container = (try? ModelContainer(for: FocusRecord.self))
-            ?? (try! ModelContainer(for: FocusRecord.self, configurations: .init(isStoredInMemoryOnly: true)))
+        let isFake = Self.fakeRecords > 0
+        let container = (isFake ? nil : try? ModelContainer(for: FocusRecord.self, ChopRecord.self))
+            ?? (try! ModelContainer(for: FocusRecord.self, ChopRecord.self, configurations: .init(isStoredInMemoryOnly: true)))
+        #if DEBUG
+        if isFake { RecordStore(context: container.mainContext).fake(days: Self.fakeRecords) }
+        #endif
         self.container = container
         _focus = State(initialValue: FocusModel(records: container.mainContext))
+    }
+
+    /// 调试时用 `-fakeRecords 40` 假装过去 40 天每天都烧过香。只放在内存里，不碰真的记录。
+    private static var fakeRecords: Int {
+        #if DEBUG
+        UserDefaults.standard.integer(forKey: "fakeRecords")
+        #else
+        0
+        #endif
     }
 
     var body: some Scene {
@@ -25,7 +38,7 @@ struct XiangZhuanApp: App {
 
     @ViewBuilder private var content: some View {
         #if DEBUG
-        if ChopSamples.request != nil { ChopSamples(scene: focus.scene) } else { ContentView() }
+        if ChopPreview.request != nil { ChopPreview(scene: focus.scene) } else { ContentView() }
         #else
         ContentView()
         #endif

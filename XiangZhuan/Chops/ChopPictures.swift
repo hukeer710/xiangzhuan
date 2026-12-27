@@ -1,0 +1,99 @@
+import FocusEngine
+import SwiftUI
+import UIKit
+
+extension Color {
+    /// 印泥的朱红。
+    static let cinnabar = Color(red: 0.72, green: 0.22, blue: 0.16)
+    /// 宣纸。
+    static let xuan = Color(red: 0.90, green: 0.86, blue: 0.78)
+}
+
+/// 一枚印章的照片：得到了的，刻好的印章旁边盖着印文；没得到的，一块石料或者合着的锦盒。
+/// 用 `Tools/shoot_chops.sh` 拍好放在 `Thumbnails` 里，列表里不用现画立体的。
+struct ChopPhoto: View {
+    var chop: Chop
+    /// 得到的是第几档；nil 是还没得到。
+    var level: Int?
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image = UIImage.chopPhoto(level.map { "\(chop.id)_\($0)" } ?? "blank_\(ChopExhibit(blank: chop).design.form)") {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Color.xuan.opacity(0.2)
+                }
+            }
+            .clipShape(.rect(cornerRadius: 14))
+            .accessibilityHidden(true)
+    }
+}
+
+private extension UIImage {
+    static func chopPhoto(_ name: String) -> UIImage? {
+        Bundle.main.url(forResource: "chop_\(name)", withExtension: "jpg").flatMap { UIImage(contentsOfFile: $0.path) }
+    }
+}
+
+/// 平面的印文。
+struct ChopPrint: View {
+    var chop: Chop
+    var level: Int
+    var size: CGFloat
+    @State private var image: CGImage?
+
+    private static let cache = NSCache<NSString, CGImage>()
+
+    var body: some View {
+        Color.cinnabar
+            .mask {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit().luminanceToAlpha()
+                }
+            }
+            .frame(width: size, height: size)
+            .task(id: "\(chop.id)/\(level)") {
+                let key = "\(chop.id)/\(level)" as NSString
+                if let ready = Self.cache.object(forKey: key) { image = ready; return }
+                let design = ChopDesign(chop), face = design.face(ChopGrade(rawValue: level) ?? .stone)
+                guard let made = await Task.detached(operation: { ChopCarving.impression(design.form, face, pixels: 256) }).value else { return }
+                Self.cache.setObject(made, forKey: key)
+                image = made
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// 印章的说法，几个页面共用。
+enum ChopText {
+    static func day(_ date: Date) -> String { date.formatted(.dateTime.year().month().day()) }
+
+    /// "23 / 100 炉"。只要做到一次的没有进度可写。
+    static func progress(_ chop: Chop, _ level: Int, _ tally: [String: Int]) -> (done: Int, goal: Int, text: String)? {
+        let goal = chop.levels[level].goal
+        guard goal > 1, chop.riddle == nil else { return nil }
+        let done = min(tally[chop.id] ?? 0, goal)
+        return (done, goal, "\(done) / \(goal) \(chop.unit)")
+    }
+}
+
+/// 同一枚印章得到过的记录，按得到的先后。
+struct ChopHistory {
+    var chop: Chop
+    var earned: [EarnedChop]
+
+    init(_ chop: Chop, _ records: [ChopRecord]) {
+        self.chop = chop
+        earned = records.map(\.earned).filter { $0.chopID == chop.id }.sorted { ($0.date, $0.level) < ($1.date, $1.level) }
+    }
+
+    /// 现在是第几档。
+    var level: Int? { earned.map(\.level).max() }
+    /// 还能往上升的那一档；到顶了是 nil。没得到过的就是第一档。
+    var nextLevel: Int? {
+        let next = level.map { $0 + 1 } ?? 0
+        return next < chop.levels.count ? next : nil
+    }
+}

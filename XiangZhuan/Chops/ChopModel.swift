@@ -6,22 +6,15 @@ import UIKit
 /// 立体的印章。印面朝下，贴着 y = 0；尺寸是真实的米。
 @MainActor
 enum ChopModel {
-    static func solid(_ form: ChopForm) -> ChopSolid {
-        let size = ChopCarving.size(form), half = SIMD2(Float(size.width), Float(size.height)) / 2
-        return switch form {
-        case .tile: ChopSolid(.tile, half: half)
-        case .blossom: ChopSolid(.blossom, half: half)
-        case .boulder: ChopSolid(.boulder, half: half)
-        }
-    }
-
     /// 贴图是现算的，放到后台去，不卡画面。
-    static func make(_ design: ChopDesign, _ grade: ChopGrade, assets: SceneAssets) async -> Entity {
-        let chop = Entity(), form = design.form, skin = design.skin(grade), solid = solid(form), note = note(design)
+    static func make(_ exhibit: ChopExhibit, assets: SceneAssets) async -> Entity {
+        let chop = Entity(), design = exhibit.design, form = design.form, skin = design.skin(exhibit.grade)
+        let solid = ChopCarving.solid(form), note = note(exhibit)
         let surfaces = await Task.detached(priority: .userInitiated) { solid.surfaces(skin, note: note) }.value
         // 石头和玉磨光后上过蜡，像罩着一层薄薄的清漆；铜没有。
         let (coat, blur): (Float, Float) = switch skin {
-        case .qingtian, .furong, .jixue: (0.45, 0.14)
+        case .qingtian, .furong, .jixue, .jiangyou, .baifurong, .zitan, .niujiao: (0.45, 0.14)
+        case .brocade: (0, 1)
         case .bronze: (0.10, 0.35)
         case .jade: (0.85, 0.07)
         }
@@ -29,7 +22,8 @@ enum ChopModel {
             guard let mesh = surface.mesh.resource(name: "chop") else { continue }
             chop.addChild(ModelEntity(mesh: mesh, materials: [assets.carved(surface, clearcoat: coat, clearcoatRoughness: blur)]))
         }
-        for part in face(form, design.face(grade), skin, assets) { chop.addChild(part) }
+        let parts = exhibit.state == .carved ? face(form, design.face(exhibit.grade), skin, assets) : [blankFace(form, skin, assets)]
+        for part in parts { chop.addChild(part) }
         return chop
     }
 
@@ -56,12 +50,25 @@ enum ChopModel {
         return [pad, relief, floor]
     }
 
+    /// 还没刻字的底面。
+    private static func blankFace(_ form: ChopForm, _ skin: ChopSkin, _ assets: SceneAssets) -> Entity {
+        let bottom = Path(ChopCarving.outline(form)).applying(CGAffineTransform(scaleX: 1, y: -1))
+        let part = MoldModel.extrude(bottom, depth: 0.0004, chamfer: 0.00001, freshCut(skin, assets))
+        part.scale = [0.986, 1, 0.986]
+        return part
+    }
+
     /// 刀刻出来、没有磨过的茬口。
     private static func freshCut(_ skin: ChopSkin, _ assets: SceneAssets) -> PhysicallyBasedMaterial {
         let tint: UIColor = switch skin {
         case .qingtian: UIColor(red: 0.80, green: 0.80, blue: 0.64, alpha: 1)
         case .furong: UIColor(red: 0.92, green: 0.82, blue: 0.64, alpha: 1)
         case .jixue: UIColor(red: 0.76, green: 0.70, blue: 0.60, alpha: 1)
+        case .jiangyou: UIColor(red: 0.80, green: 0.60, blue: 0.38, alpha: 1)
+        case .baifurong: UIColor(red: 0.92, green: 0.88, blue: 0.80, alpha: 1)
+        case .zitan: UIColor(red: 0.62, green: 0.48, blue: 0.50, alpha: 1)
+        case .niujiao: UIColor(red: 0.27, green: 0.24, blue: 0.21, alpha: 1)
+        case .brocade: UIColor(red: 0.09, green: 0.11, blue: 0.15, alpha: 1)
         case .bronze: UIColor(red: 0.62, green: 0.47, blue: 0.28, alpha: 1)
         case .jade: UIColor(red: 0.84, green: 0.88, blue: 0.79, alpha: 1)
         }
@@ -72,15 +79,24 @@ enum ChopModel {
 
     // MARK: - 边款
 
-    private static func note(_ design: ChopDesign) -> ChopNote? {
+    private static func note(_ exhibit: ChopExhibit) -> ChopNote? {
+        guard !exhibit.note.isEmpty else { return nil }
         let low: SIMD2<Float>, high: SIMD2<Float>
-        switch design.form {
+        switch exhibit.design.form {
+        case .plain: (low, high) = ([-8.0, 6.0], [8.0, 29.0])
+        case .round: (low, high) = ([-7.6, 2.6], [7.6, 20.4])
+        case .gourd: (low, high) = ([-7.4, 3.0], [7.4, 22.0])
+        case .beast: (low, high) = ([-12.5, 2.4], [12.5, 16.4])
+        case .casket: return nil
         case .tile: (low, high) = ([-9.5, 2.6], [9.5, 23.2])
         case .blossom: (low, high) = ([-7.0, 2.6], [7.0, 23.2])
         case .boulder: (low, high) = ([-7.5, 4.0], [7.5, 20.5])
         }
         let size = (high - low) * 40
-        guard let image = ChopCarving.note(design.note, width: Int(size.x), height: Int(size.y)), let raster = Raster(image) else { return nil }
+        // 矮的印身分成四列刻，高的把日期和缘由各接成一列。
+        let parts = exhibit.note, half = (parts.count + 1) / 2
+        let columns = exhibit.design.form == .beast ? parts : [parts[..<half].joined(), parts[half...].joined()]
+        guard let image = ChopCarving.note(columns, width: Int(size.x), height: Int(size.y)), let raster = Raster(image) else { return nil }
         return ChopNote(image: raster, low: low, high: high)
     }
 
@@ -88,7 +104,7 @@ enum ChopModel {
 
     /// 印章贴着纸的地方，光照不进去的一圈暗。
     static func contactShadow(_ form: ChopForm, assets: SceneAssets) -> ModelEntity? {
-        let solid = solid(form), n = 192, side: Float = 62
+        let solid = ChopCarving.solid(form), n = 192, side: Float = 62
         var pixels = [UInt8](repeating: 0, count: n * n * 4)
         for y in 0..<n {
             for x in 0..<n {

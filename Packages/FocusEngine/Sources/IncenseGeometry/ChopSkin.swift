@@ -5,6 +5,10 @@ import simd
 public enum ChopSkin: Int, Sendable, CaseIterable {
     /// 青田石、芙蓉石、鸡血石、铜、玉。
     case qingtian, furong, jixue, bronze, jade
+    /// 酱油冻、白芙蓉、紫檀冻、牛角冻，也都是石头。
+    case jiangyou, baifurong, zitan, niujiao
+    /// 锦盒的织锦。
+    case brocade
 }
 
 /// 印章的一块表面：网格和包着它的贴图。
@@ -164,14 +168,22 @@ extension ChopSkin {
     private static let veins: [SIMD4<Float>] = [[0.40, 0.86, -0.30, 9.0], [0.36, 0.88, -0.32, 11.4], [-0.75, 0.40, 0.52, 9.5], [0.45, 0.82, -0.36, 20.5]]
 
     private struct Tones {
-        let qing = rgb(0xB2B78E), qingLight = rgb(0xCDD0A8), qingDeep = rgb(0x8D9468), qingWarm = rgb(0xBFA56C)
-        let fu = rgb(0xE3C08A), fuLight = rgb(0xF1DDB4), fuDeep = rgb(0xD09A5E), fuRose = rgb(0xCF7F62)
         let ground = rgb(0xB5A78E), groundDark = rgb(0x6F665A), groundClear = rgb(0xD3C4A4), blood = rgb(0xA81A12), bloodDeep = rgb(0x6E0D0B), crust = rgb(0x6E4E2E)
         let brown = rgb(0x9A7244), brownDeep = rgb(0x5A4028), bare = rgb(0xDDB475), verdigris = rgb(0x486B58), verdigrisPale = rgb(0x7E9C84)
         let jade = rgb(0xC3D2B4), jadeLight = rgb(0xE8EDDD), jadeDeep = rgb(0x8FB08A), stain = rgb(0x8A5426)
+        /// 冻石：底色、通透处、深处、夹杂的颜色、填边款的颜色。
+        let frozen: [ChopSkin: (base: SIMD3<Float>, light: SIMD3<Float>, deep: SIMD3<Float>, warm: SIMD3<Float>, fill: SIMD3<Float>)] = [
+            .qingtian: (rgb(0xB2B78E), rgb(0xCDD0A8), rgb(0x8D9468), rgb(0xBFA56C), rgb(0x24543F)),
+            .furong: (rgb(0xE3C08A), rgb(0xF1DDB4), rgb(0xD09A5E), rgb(0xCF7F62), rgb(0x6E3216)),
+            .jiangyou: (rgb(0x9A6233), rgb(0xC98F4E), rgb(0x5E3218), rgb(0x7A3A1C), rgb(0xFFF6DC)),
+            .baifurong: (rgb(0xE2DACB), rgb(0xF2ECDF), rgb(0xC9B7A2), rgb(0xDDB0A0), rgb(0x8E2A1C)),
+            .zitan: (rgb(0x77505A), rgb(0xA07B80), rgb(0x472C38), rgb(0x93665A), rgb(0xE4D2B4)),
+            .niujiao: (rgb(0x3B3530), rgb(0x6E6355), rgb(0x1F1B19), rgb(0x5E4732), rgb(0xDFB45C)),
+        ]
+        let silk = rgb(0x24364A), silkDeep = rgb(0x16222F), thread = rgb(0xB98F4A), bone = rgb(0xE6D8B8), ribbon = rgb(0x8C6A3A)
         let grime = rgb(0x4A3520), paste = rgb(0x9E2218), gold = rgb(0xF2C668)
-        /// 填在边款里的颜色：青田石填石绿，芙蓉石填赭石，鸡血石填墨。
-        let green = rgb(0x24543F), ochre = rgb(0x6E3216), ink = rgb(0x231C17)
+        /// 鸡血石的边款填墨。
+        let ink = rgb(0x231C17)
     }
     private static let tones = Tones()
 
@@ -198,14 +210,13 @@ extension ChopSkin {
 
         var spot: Spot
         switch self {
-        case .qingtian, .furong:
-            let isQing = self == .qingtian
-            let base = isQing ? t.qing : t.fu, light = isQing ? t.qingLight : t.fuLight, deep = isQing ? t.qingDeep : t.fuDeep
+        case .qingtian, .furong, .jiangyou, .baifurong, .zitan, .niujiao:
+            let (base, light, deep, warm, _) = t.frozen[self]!, isQing = self != .furong
             // 冻：一团团通透的地方，颜色浅而润。
             let clear = s(-0.10, 0.42, cloud + 0.35 * mist)
             var c = mix(base, light, clear)
             c = mix(c, deep, s(0.05, 0.60, -cloud + 0.40 * mist) * 0.6)
-            c = mix(c, isQing ? t.qingWarm : t.fuRose, s(0.12, 0.55, Noise.solidFractal(q * 0.16 + 40, octaves: 3, seed: 50)) * (isQing ? 0.5 : 0.65))
+            c = mix(c, warm, s(0.12, 0.55, Noise.solidFractal(q * 0.16 + 40, octaves: 3, seed: 50)) * (isQing ? 0.5 : 0.65))
             // 石筋：时粗时细，若隐若现。
             let vein = Self.seam(p, Self.veins, bend: 7, seed: 60), width = 0.16 + 0.5 * max(cloud + 0.2, 0)
             c = mix(c, light * 1.12, exp(-vein.x * vein.x / (width * width)) * vein.y * 0.5)
@@ -214,10 +225,12 @@ extension ChopSkin {
             c = mix(c, deep * 0.45, split * 0.65)
             // 砂点。
             let fleck = s(0.66, 0.84, Noise.solid(p * 2.3, seed: 70)) * s(0.05, 0.5, Noise.solid(p * 0.33, seed: 71))
-            c = mix(c, isQing ? t.qingDeep * 0.5 : t.fuRose * 0.6, fleck * 0.75)
+            c = mix(c, isQing ? deep * 0.5 : warm * 0.6, fleck * 0.75)
             c *= 1 + 0.10 * grain
             spot = Spot(color: c, rough: 0.33 + 0.10 * grain - 0.06 * clear + 0.10 * split, height: -0.030 * split + 0.010 * mist - 0.012 * fleck)
             spot.glow = c * c * (0.10 + 0.55 * thin) * (0.6 + 0.6 * clear)
+        case .brocade:
+            spot = brocade(p, grain: grain)
         case .jixue:
             var c = mix(t.ground, t.groundDark, s(-0.05, 0.45, cloud + 0.3 * mist))
             c = mix(c, t.groundClear, s(0.05, 0.5, -cloud + 0.4 * mist))
@@ -260,6 +273,11 @@ extension ChopSkin {
             spot.glow = c * c * (0.16 + 0.85 * thin)
         }
 
+        if self == .brocade {
+            // 布不会包浆，也不沾印泥。
+            spot.color *= 0.35 + 0.65 * open
+            return spot
+        }
         // 包浆：常摸的棱上亮，凹处积了灰和油。
         if self != .bronze {
             spot.color = mix(spot.color, spot.color * 1.10, ridge * 0.6)
@@ -278,8 +296,8 @@ extension ChopSkin {
             let floor = s(0.35, 0.75, cut)
             switch self {
             // 石头颜色浅，刻完填一层颜料才看得清。
-            case .qingtian, .furong, .jixue:
-                let fill = self == .qingtian ? t.green : self == .furong ? t.ochre : t.ink
+            case .qingtian, .furong, .jixue, .jiangyou, .baifurong, .zitan, .niujiao, .brocade:
+                let fill = t.frozen[self]?.fill ?? t.ink
                 spot.color = mix(spot.color, fill * (0.95 + 0.5 * grain), floor * 0.92)
                 spot.rough += 0.35 * floor
             // 铜上错金，玉上填金。
@@ -296,5 +314,28 @@ extension ChopSkin {
         spot.rough += (0.55 - spot.rough) * inked
         spot.glow *= 1 - inked
         return spot
+    }
+
+    /// 锦盒：藏青的底，织着金线的菱格和小团花；骨签是象牙白的，带子是金褐色的。
+    private func brocade(_ p: SIMD3<Float>, grain: Float) -> Spot {
+        let t = Self.tones, front = ChopSolid.casketHalf.y
+        if ChopSolid.pin(p, front) < 0.22 {
+            return Spot(color: t.bone * (0.95 + 0.12 * Noise.solid(p * SIMD3(0.5, 6, 6), seed: 200)), rough: 0.30, height: 0)
+        }
+        // 每一面都从正中往外排。
+        let isTop = p.y > 20.6, isSide = abs(p.x) > ChopSolid.casketHalf.x - 0.35
+        let q = isTop ? SIMD2(p.x, p.z) : SIMD2(isSide ? p.z : p.x, p.y - ChopSolid.seam)
+        let weave = 0.5 + 0.5 * sin(q.x * 21) * sin(q.y * 21)
+        if !isTop, !isSide, p.z > 0, ChopSolid.ribbon(p) > 0.4 {
+            return Spot(color: t.ribbon * (0.8 + 0.35 * weave), rough: 0.75, height: 0.03 * weave)
+        }
+        let size: Float = 6, a = SIMD2(q.x + q.y, q.x - q.y) / size, cell = a - SIMD2(a.x.rounded(), a.y.rounded())
+        let line = min(0.5 - abs(cell.x), 0.5 - abs(cell.y)), r = simd_length(cell), turn = atan2(cell.y, cell.x)
+        let flower = ChopSolid.smooth(0.02, -0.02, r - 0.19 - 0.055 * cos(turn * 4)) * ChopSolid.smooth(0.035, 0.06, abs(r - 0.11))
+        let gold = max(ChopSolid.smooth(0.055, 0.03, line), flower)
+        let cloth = t.silk + (t.silkDeep - t.silk) * weave
+        // 磨旧的地方线头断了，金色淡一点。
+        let thread = t.thread * (0.75 + 0.4 * weave) * (1 + 0.35 * grain)
+        return Spot(color: cloth + (thread - cloth) * gold * 0.92, rough: 0.78 - 0.28 * gold, metal: 0.35 * gold, height: 0.035 * gold + 0.03 * weave)
     }
 }
