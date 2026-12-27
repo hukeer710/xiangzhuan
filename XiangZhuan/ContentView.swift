@@ -25,14 +25,18 @@ struct ContentView: View {
         TimelineView(.periodic(from: .distantPast, by: 1)) { context in
             let now = context.date
             VStack(spacing: 20) {
-                Spacer()
-                VStack(spacing: Gap.group) {
-                    if focus.phase == .idle { MoldPicker() } else { status(at: now) }
-                    controls
-                        // 烧着的时候没有按钮，留着位置，倒计时不会掉到最下面。
-                        .frame(minHeight: isBurning ? 73 : 50)
+                // 烧着的时候没有按钮，倒计时在上面，下面整个留给香炉。
+                if isBurning {
+                    status(at: now).padding(.top, Gap.group)
+                    Spacer()
+                } else {
+                    Spacer()
+                    VStack(spacing: Gap.group) {
+                        if focus.phase == .idle { MoldPicker() } else { status(at: now) }
+                        controls.frame(minHeight: 50)
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
             }
             .padding(.bottom, Gap.block)
             .frame(maxWidth: .infinity)
@@ -43,7 +47,7 @@ struct ContentView: View {
                 IncenseSceneView(
                     state: sceneState(at: now),
                     scene: focus.scene,
-                    controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: max(screenHeight - panelStart, 0), trailing: 0),
+                    controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: isBurning ? 0 : max(screenHeight - panelStart, 0), trailing: 0),
                     onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil
                 )
                 .background(Color("LaunchBackground"))
@@ -143,7 +147,7 @@ struct ContentView: View {
                 }
             }
         case .burning, .away:
-            Color.clear
+            EmptyView()
         case .completed, .extinguished:
             Button("再打一炉") { focus.reset() }
                 .fontWeight(.semibold)
@@ -303,8 +307,10 @@ struct ContentView: View {
         case .ritual:
             state = .ritual(focus.ritual.step, progress: focus.ritual.stepProgress, oldSeal: focus.oldSeal, look: look)
             state.haste = Float(focus.liftHaste)
-        case .burning, .away, .completed, .extinguished:
+        case .burning, .away:
             state.shot = .burn
+        case .completed, .extinguished:
+            state.shot = .done
         }
         return state
     }

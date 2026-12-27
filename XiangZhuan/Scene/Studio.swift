@@ -84,15 +84,18 @@ enum Shot: Equatable {
     case rest
     /// 打香篆：高一点，看得清灰面。
     case work
-    /// 燃烧：介于两者之间，稍微靠近。
+    /// 燃烧：介于两者之间，稍微靠近。下面没有字和按钮，炉子放低一些，上面留给倒计时和烟。
     case burn
+    /// 烧完、熄灭：角度不变，炉子抬上去，下面让给文字和按钮。
+    case done
 
     /// 从炉心看过去的仰角（度）和距离（米）。
     private var placement: (elevation: Float, distance: Float, drop: Float) {
         switch self {
         case .rest: (33, 0.66, 0.088)
         case .work: (58, 0.63, 0.060)
-        case .burn: (46, 0.60, 0.050)
+        case .burn: (46, 0.60, 0.010)
+        case .done: (46, 0.60, 0.050)
         }
     }
 

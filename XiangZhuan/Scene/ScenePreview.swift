@@ -34,8 +34,8 @@ enum ScenePreview {
             let value = parts.count > 1 ? Float(parts[1]) ?? 0 : 0
             switch parts[0] {
             case "burn": state.burnProgress = Double(value); state.isBurning = true; state.shot = .burn
-            case "out": state.burnProgress = Double(value); state.shot = .burn
-            case "done": state.burnProgress = 1; state.shot = .burn
+            case "out": state.burnProgress = Double(value); state.shot = .done
+            case "done": state.burnProgress = 1; state.shot = .done
             case "rough": state.isAshSmooth = false; state.showsIncense = false
             case "mold": step = .placeMold; state.stepProgress = 1 - value
             case "loosen": step = .loosenAsh; state.stepProgress = value

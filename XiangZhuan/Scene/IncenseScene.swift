@@ -96,8 +96,20 @@ final class IncenseScene: RenderedStage {
     private let zone = ModelEntity()
     private let incense = Entity()
 
-    /// 火点：点光源、光晕、火星都挂在这里。
+    /// 火点。点光源挂在这里。
     private let ember = Entity()
+    /// 烟、光晕、火星：香烧着时只有它们在动，单独画一层。
+    private let air = Entity()
+    /// 光晕和火星，跟着火点走。
+    private let glow = Entity()
+    var haze: Entity? { air }
+    var showsHaze: Bool { glow.isEnabled || smoke.contains(where: \.isVisible) }
+    /// 除了烟和火光，别的有没有变。
+    private var isChanged = true
+    func takeChange() -> Bool {
+        defer { isChanged = false }
+        return isChanged
+    }
     private let halo = Entity()
     private var smoke: [SmokeRibbon] = []
 
@@ -125,6 +137,7 @@ final class IncenseScene: RenderedStage {
     /// 手碰到了，或者样子变了。
     func wake() {
         sinceChange = 0
+        isChanged = true
         onChange()
     }
 
@@ -157,6 +170,8 @@ final class IncenseScene: RenderedStage {
         root.addChild(dish)
         dish.addChild(incense)
         root.addChild(bench.root)
+        air.addChild(glow)
+        glow.isEnabled = false
     }
 
     // MARK: - 加载
@@ -454,6 +469,7 @@ final class IncenseScene: RenderedStage {
         if let built, built.burning == state.isBurning, abs(built.progress - p) * path.length < 0.0002 { return }
         let relight = built?.burning != state.isBurning
         built = (p, state.isBurning)
+        isChanged = true
 
         let length = path.length
         let start = p - Size.zone * Size.zoneFront / length
@@ -512,15 +528,18 @@ final class IncenseScene: RenderedStage {
 
     private func buildEmber(_ assets: SceneAssets) {
         let glowLight = Entity()
-        glowLight.name = "light"
         glowLight.position.y = 0.0045
+        // 照在香灰上的光是稳的，跳动的是光晕：光一变，整个场景就得重画。
+        var point = PointLightComponent(color: UIColor(red: 1, green: 0.46, blue: 0.15, alpha: 1), intensity: 13)
+        point.attenuationRadius = 0.055
+        glowLight.components.set(point)
         ember.addChild(glowLight)
 
         halo.components.set(ModelComponent(mesh: .generatePlane(width: 0.034, height: 0.034), materials: [assets.halo()]))
         halo.components.set(BillboardComponent())
         halo.position.y = 0.0015
-        ember.addChild(halo)
-        ember.addChild(SceneEffects.sparks())
+        glow.addChild(halo)
+        glow.addChild(SceneEffects.sparks())
         incense.addChild(ember)
 
         for (life, width, seed, opacity): (Float, Float, Float, Float) in [
@@ -531,7 +550,7 @@ final class IncenseScene: RenderedStage {
             let tint = UIColor(red: 0.60, green: 0.61, blue: 0.64, alpha: 1)
             let ribbon = SmokeRibbon(material: assets.overlay("smoke", tint: tint, opacity: opacity), lifetime: life, width: width, seed: seed)
             smoke.append(ribbon)
-            root.addChild(ribbon.entity)
+            air.addChild(ribbon.entity)
         }
     }
 
@@ -569,12 +588,10 @@ final class IncenseScene: RenderedStage {
 
             // 几个不同频率的正弦叠起来，看上去像不规则的呼吸。
             let wobble = 0.5 * sin(clock * 2.3) + 0.3 * sin(clock * 5.1 + 1.7) + 0.2 * sin(clock * 11.3 + 0.4)
-            let light = ember.children.first { $0.name == "light" }
-            var point = PointLightComponent(color: UIColor(red: 1, green: 0.46, blue: 0.15, alpha: 1), intensity: 13 * (1 + 0.22 * wobble))
-            point.attenuationRadius = 0.055
-            light?.components.set(point)
-            halo.scale = SIMD3(repeating: 1 + 0.07 * wobble)
+            halo.scale = SIMD3(repeating: 1 + 0.10 * wobble)
         }
+        glow.isEnabled = ember.isEnabled
+        glow.position = ember.position(relativeTo: nil)
         // 点香时烟从线香的火头上起，点着后换到香篆上。
         let tip = state.isBurning ? nil : bench.stickTip
         let source = (tip ?? ember).position(relativeTo: nil)

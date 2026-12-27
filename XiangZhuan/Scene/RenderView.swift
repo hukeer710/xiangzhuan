@@ -30,6 +30,18 @@ protocol RenderedStage: AnyObject {
     func step(_ dt: Float)
     /// 画面的宽高比变了。
     func resized(aspect: Float)
+    /// 浮在画面上的烟和火光，单独画一层。没有的话整个场景一起画。
+    var haze: Entity? { get }
+    /// 现在有没有烟和火光。
+    var showsHaze: Bool { get }
+    /// 除了烟和火光，画面变了没有。问过以后就当作画过了。
+    func takeChange() -> Bool
+}
+
+extension RenderedStage {
+    var haze: Entity? { nil }
+    var showsHaze: Bool { false }
+    func takeChange() -> Bool { true }
 }
 
 /// 自己用 RealityRenderer 把场景画到一层上，自己决定多久画一次。
@@ -42,7 +54,13 @@ final class RenderView: UIView {
     private let stage: any RenderedStage
     private let renderer: RealityRenderer?
     private var link: CADisplayLink?
+    /// 第一次有烟时才做。
+    private lazy var haze = stage.haze.flatMap { HazeLayer($0, format: metalLayer.pixelFormat) }
+    /// 底图是不是还和场景一样。
+    private var isBaseFresh = false
     private var lastTime: CFTimeInterval?
+    /// 底图上次画了以后过了多久。
+    private var sinceBase: CFTimeInterval = 0
     private var pace = RenderPace.lively
     /// 停下来之后再多画几帧：新模型的贴图要晚一两帧才到显卡上。
     private var framesLeft = 0
@@ -102,6 +120,7 @@ final class RenderView: UIView {
 
     @objc private func setNeedsFrames() {
         framesLeft = 12
+        isBaseFresh = false
         link?.isPaused = false
     }
 
@@ -145,7 +164,31 @@ final class RenderView: UIView {
     private func render(_ dt: TimeInterval, on drawable: any CAMetalDrawable) {
         guard let renderer else { return }
         nonisolated(unsafe) let frame = drawable
+        let isChanged = stage.takeChange()
         do {
+            if stage.showsHaze, let haze {
+                if !haze.fit(drawable.texture) { isBaseFresh = false }
+                // 两层的指令都交给显卡了，才能动场景。
+                let parts = DispatchGroup()
+                let isStale = isChanged || !isBaseFresh || stage.pace == .lively
+                sinceBase += dt
+                if let base = haze.base, isStale {
+                    let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: base))
+                    parts.enter()
+                    do {
+                        try renderer.updateAndRender(deltaTime: sinceBase, cameraOutput: output, whenScheduled: { _ in parts.leave() }, actionsAfterRender: [haze.baseSignal()])
+                    } catch { parts.leave(); throw error }
+                    isBaseFresh = true
+                    sinceBase = 0
+                }
+                parts.enter()
+                do {
+                    try haze.draw(dt, through: stage.camera, on: drawable) { parts.leave() }
+                } catch { parts.leave(); throw error }
+                parts.notify(queue: .main) { [weak self] in self?.isDrawing = false }
+                return
+            }
+            if isBaseFresh { haze?.release(); isBaseFresh = false }
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
             // 指令交给显卡了，渲染线程就不再读场景，可以准备下一帧；不用等显卡画完，否则打香篆时会掉帧。
             try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, whenScheduled: { [weak self] _ in

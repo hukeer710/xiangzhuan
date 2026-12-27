@@ -125,6 +125,21 @@ final class SmokeRibbon {
         entity.isEnabled = false
     }
 
+    /// 每一处最多能有多宽（半边）。比弯的半径还宽，内侧就会折过来盖住自己，画出一道道细纹。
+    private static func room(_ points: [SIMD3<Float>], _ sides: [SIMD3<Float>]) -> [Float] {
+        let last = points.count - 1
+        let radius = points.indices.map { k -> Float in
+            let a = max(k - 1, 0), b = min(k + 1, last)
+            return simd_distance(points[a], points[b]) / max(simd_distance(sides[a], sides[b]), 1e-4)
+        }
+        // 弯处前后一起收窄，再抹匀，看不出是在哪里收的。
+        let narrow = points.indices.map { k in radius[max(k - 6, 0)...min(k + 6, last)].min()! * 0.8 }
+        return points.indices.map { k in
+            let near = narrow[max(k - 6, 0)...min(k + 6, last)]
+            return near.reduce(0, +) / Float(near.count)
+        }
+    }
+
     private func draw(source: SIMD3<Float>, eye: SIMD3<Float>) {
         guard let mesh, puffs.count >= 3 else { entity.isEnabled = false; return }
         entity.isEnabled = true
@@ -135,6 +150,13 @@ final class SmokeRibbon {
         let settled = min(max(((puffs.last?.age ?? 0) - (lifetime - 1.6)) / 1.5, 0), 1)
         // 断了的烟整缕一起变淡，不会剩下一小截飘着。
         let left = 1 - min(sinceStopped / vanishing, 1), remains = left * left * (3 - 2 * left)
+        // 方向取前后一小段的平均，再偏向竖直，急转弯处就不会折起来。
+        let sides = line.indices.map { k in
+            let along = line[min(k + 5, line.count - 1)].position - line[max(k - 5, 0)].position + [0, 0.012, 0]
+            let side = simd_cross(along, eye - line[k].position)
+            return simd_length(side) > 1e-9 ? simd_normalize(side) : SIMD3<Float>(1, 0, 0)
+        }
+        let room = Self.room(line.map(\.position), sides)
         var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
         mesh.replaceUnsafeMutableBytes(bufferIndex: 0) { raw in
             let out = raw.bindMemory(to: Vertex.self)
@@ -142,10 +164,7 @@ final class SmokeRibbon {
                 let k = min(i, line.count - 1)
                 let p = line[k].position
                 let t = min(line[k].age / lifetime, 1)
-                // 方向取前后一小段的平均，再偏向竖直，急转弯处就不会折起来。
-                let along = line[min(k + 5, line.count - 1)].position - line[max(k - 5, 0)].position + [0, 0.012, 0]
-                var side = simd_cross(along, eye - p)
-                side = simd_length(side) > 1e-9 ? simd_normalize(side) : [1, 0, 0]
+                let side = sides[k]
                 // 刚点燃时烟还没升到头，最前面这一截要变淡、收细，不能是平口。
                 let toHead = Float(line.count - 1 - k) * interval / 1.2
                 var taper = simd_mix(min(max(toHead * 1.6, 0), 1).squareRoot(), 1, settled)
@@ -154,7 +173,8 @@ final class SmokeRibbon {
                 // 飘带会自己翻转：宽度时宽时窄，才有烟的层次。
                 let twist = 0.62 + 0.38 * sin(p.y * 58 - clock * 0.8 + seed * 3)
                 let spread = 0.0011 + width * pow(t, 0.85) * (t < 0.12 ? 1 : simd_mix(1, twist, min((t - 0.12) * 4, 1)))
-                let a = p - side * spread * taper, b = p + side * spread * taper
+                let half = min(spread * taper, room[k])
+                let a = p - side * half, b = p + side * half
                 let v = (1 - max(t, 1 - toHead * toHead)) * remains
                 out[i * 2] = Vertex(position: (a.x, a.y, a.z), uv: (0, v))
                 out[i * 2 + 1] = Vertex(position: (b.x, b.y, b.z), uv: (1, v))
