@@ -36,12 +36,15 @@ protocol RenderedStage: AnyObject {
     var showsHaze: Bool { get }
     /// 除了烟和火光，画面变了没有。问过以后就当作画过了。
     func takeChange() -> Bool
+    /// 画完了一帧。
+    func drewFrame()
 }
 
 extension RenderedStage {
     var haze: Entity? { nil }
     var showsHaze: Bool { false }
     func takeChange() -> Bool { true }
+    func drewFrame() {}
 }
 
 /// 自己用 RealityRenderer 把场景画到一层上，自己决定多久画一次。
@@ -161,6 +164,11 @@ final class RenderView: UIView {
         }
     }
 
+    private func finish() {
+        isDrawing = false
+        stage.drewFrame()
+    }
+
     private func render(_ dt: TimeInterval, on drawable: any CAMetalDrawable) {
         guard let renderer else { return }
         nonisolated(unsafe) let frame = drawable
@@ -185,14 +193,14 @@ final class RenderView: UIView {
                 do {
                     try haze.draw(dt, through: stage.camera, on: drawable) { parts.leave() }
                 } catch { parts.leave(); throw error }
-                parts.notify(queue: .main) { [weak self] in self?.isDrawing = false }
+                parts.notify(queue: .main) { [weak self] in self?.finish() }
                 return
             }
             if isBaseFresh { haze?.release(); isBaseFresh = false }
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
             // 指令交给显卡了，渲染线程就不再读场景，可以准备下一帧；不用等显卡画完，否则打香篆时会掉帧。
             try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, whenScheduled: { [weak self] _ in
-                DispatchQueue.main.async { self?.isDrawing = false }
+                DispatchQueue.main.async { self?.finish() }
             }, onComplete: { _ in frame.present() })
         } catch {
             isDrawing = false

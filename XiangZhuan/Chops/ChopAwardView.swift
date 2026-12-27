@@ -23,12 +23,14 @@ struct ChopAwardView: View {
     @State private var stage = ChopStage()
     @State private var haptics = Haptics()
     @State private var index = 0
+    @State private var isReady = false
+    @State private var isOpen = false
 
     var body: some View {
         let earned = awards.shown[index]
         DeskPage(isPaper: true) { clear in
             if let exhibit = ChopExhibit(earned, isFirst: records.isFirst(earned)) {
-                ChopStageView(exhibit: exhibit, stamping: true, clear: clear, stage: stage, scene: focus.scene)
+                ChopStageView(exhibit: exhibit, stamping: true, clear: clear, stage: stage, scene: focus.scene, isOpen: isOpen) { isReady = true }
             }
         } panel: {
             VStack(spacing: Gap.group) {
@@ -60,6 +62,8 @@ struct ChopAwardView: View {
             }
             .padding(.horizontal, Gap.block)
         }
+        .logoLoading(until: isReady, isOpen: $isOpen, isPaper: true)
+        .statusBarHidden(!isOpen)
         .tint(.brass)
         // 状态栏的字也要是深色的。
         .preferredColorScheme(.light)

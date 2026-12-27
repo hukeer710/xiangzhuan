@@ -12,6 +12,10 @@ struct ChopDetailView: View {
     @State private var stage = ChopStage()
     @State private var haptics = Haptics()
     @State private var isFaceUp = false
+    @State private var isReady = false
+    @State private var isOpen = false
+    @State private var showsBack = false
+    @State private var opened = Date.now
     /// 正在看哪一次得到的；没选过就看最新的。
     @State private var pickedID: String?
 
@@ -21,7 +25,7 @@ struct ChopDetailView: View {
         let history = history
         let shown = history.earned.first { $0.id == pickedID } ?? history.earned.last
         DeskPage(isPaper: true) { clear in
-            ChopStageView(exhibit: shown.flatMap { ChopExhibit($0, isFirst: records.isFirst($0)) } ?? ChopExhibit(blank: chop), clear: clear, stage: stage, scene: focus.scene)
+            ChopStageView(exhibit: shown.flatMap { ChopExhibit($0, isFirst: records.isFirst($0)) } ?? ChopExhibit(blank: chop), clear: clear, stage: stage, scene: focus.scene, isOpen: isOpen) { isReady = true }
         } panel: {
             if typeSize.isAccessibilitySize {
                 // 字调得很大时放不下，下半页自己滚，不盖住印章。
@@ -31,7 +35,25 @@ struct ChopDetailView: View {
                 words(history, shown)
             }
         }
+        // 存过的一眨眼就好，不放线条。
+        .logoLoading(until: isReady, isOpen: $isOpen, isPaper: true, grace: 0.3)
+        // 标题一直占着位置，加载时只是看不见：收起来的话，导航栏会变矮，出来时整页往下跳。
         .navigationTitle(chop.category.title)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(chop.category.title)
+                    .font(.headline)
+                    .opacity(isOpen ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3).delay(0.2), value: isOpen)
+            }
+        }
+        .navigationBarBackButtonHidden(!showsBack)
+        .task(id: isOpen) {
+            guard isOpen else { return }
+            // 页面还在滑进来，等它停稳了、线条也走了，再让返回按钮出来。
+            try? await Task.sleep(for: .seconds(max(0.6 - Date.now.timeIntervalSince(opened), 0.3)))
+            withAnimation { showsBack = true }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .tint(.brass)
         .onAppear {

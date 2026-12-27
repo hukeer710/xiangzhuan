@@ -13,6 +13,10 @@ struct ContentView: View {
     /// 得到了还没看过的印章：有的话，印谱的按钮上亮一个红点。
     @Query(filter: #Predicate<ChopRecord> { !$0.isSeen }) private var unseenChops: [ChopRecord]
     @State private var awards: ChopAwards?
+    /// 场景加载好了。
+    @State private var isReady = false
+    /// 加载画面让开了。
+    @State private var isOpen = false
     @Environment(\.scenePhase) private var scenePhase
     /// 整个屏幕的高度，和上下两组控件的边界（屏幕坐标）。
     @State private var screenHeight: CGFloat = 0
@@ -43,7 +47,8 @@ struct ContentView: View {
                     state: sceneState(at: now),
                     scene: focus.scene,
                     controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: max(screenHeight - panelStart, 0), trailing: 0),
-                    onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil
+                    onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil,
+                    onReady: { isReady = true }
                 )
                 .background(Color("LaunchBackground"))
                 .ignoresSafeArea()
@@ -53,6 +58,8 @@ struct ContentView: View {
             .overlay(alignment: .topLeading) { if !hidesInterface { topButtons } }
             .onChange(of: now) { _, newValue in focus.tick(at: newValue) }
         }
+        .logoLoading(until: isReady, isOpen: $isOpen)
+        .statusBarHidden(!isOpen)
         .onChange(of: focus.phase) { _, phase in
             // 第一次打香篆时，如果手机没设锁屏密码，提前说明锁屏会让香熄灭。
             if phase == .ritual, !didShowPasscodeHint, !PasscodeCheck.isPasscodeSet {
