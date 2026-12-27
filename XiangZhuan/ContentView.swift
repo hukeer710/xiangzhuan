@@ -25,20 +25,15 @@ struct ContentView: View {
         TimelineView(.periodic(from: .distantPast, by: 1)) { context in
             let now = context.date
             VStack(spacing: 20) {
-                // 烧着的时候没有按钮，倒计时在上面，下面整个留给香炉。
-                if isBurning {
-                    status(at: now).padding(.top, Gap.group)
-                    Spacer()
-                } else {
-                    Spacer()
-                    VStack(spacing: Gap.group) {
-                        if focus.phase == .idle { MoldPicker() } else { status(at: now) }
-                        controls.frame(minHeight: 50)
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
+                Spacer()
+                VStack(spacing: Gap.group) {
+                    if focus.phase == .idle { MoldPicker() } else { status(at: now) }
+                    // 烧着的时候没有按钮，倒计时靠下，离屏幕底边留一段。
+                    if !isBurning { controls.frame(minHeight: 50) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { panelStart = $0 }
             }
-            .padding(.bottom, Gap.block)
+            .padding(.bottom, isBurning ? Gap.block + Gap.group : Gap.block)
             .frame(maxWidth: .infinity)
             .background { textScrim }
             .opacity(hidesInterface ? 0 : 1)
@@ -47,7 +42,7 @@ struct ContentView: View {
                 IncenseSceneView(
                     state: sceneState(at: now),
                     scene: focus.scene,
-                    controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: isBurning ? 0 : max(screenHeight - panelStart, 0), trailing: 0),
+                    controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: max(screenHeight - panelStart, 0), trailing: 0),
                     onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil
                 )
                 .background(Color("LaunchBackground"))
@@ -169,17 +164,30 @@ struct ContentView: View {
         GeometryReader { space in
             // 选模具时字多，要暗得早一些；矮屏上更要早。
             let start = focus.phase == .idle ? (space.size.height < 720 ? 0.46 : 0.56) : 0.62
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: start),
-                    .init(color: .black.opacity(0.72), location: start + (focus.phase == .idle ? 0.20 : 0.24)),
-                    .init(color: .black.opacity(0.85), location: 1),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
+            ZStack {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: start),
+                        .init(color: .black.opacity(0.72), location: start + (focus.phase == .idle ? 0.20 : 0.24)),
+                        .init(color: .black.opacity(0.85), location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .opacity(isBurning ? 0 : 1)
+                LinearGradient(stops: Self.burningScrim, startPoint: .top, endPoint: .bottom)
+                    .opacity(isBurning ? 1 : 0)
+            }
+            // 和镜头一起慢慢变，不会一下子暗下去。
+            .animation(.easeInOut(duration: 1.6), value: isBurning)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+
+    /// 烧着的时候暗得更长更深，灰押隐到暗处，不和倒计时抢。两头放缓，看不出从哪里开始暗。
+    private static let burningScrim: [Gradient.Stop] = (0...8).map { i in
+        let t = Double(i) / 8
+        return .init(color: .black.opacity(0.95 * t * t * (3 - 2 * t)), location: 0.48 + 0.32 * t)
     }
 
     private var soundToggle: some View {
