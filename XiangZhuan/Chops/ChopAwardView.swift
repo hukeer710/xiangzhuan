@@ -63,6 +63,7 @@ struct ChopAwardView: View {
         .tint(.brass)
         // 状态栏的字也要是深色的。
         .preferredColorScheme(.light)
-        .onAppear { stage.onContact = { haptics.thud() } }
+        // 只抓 `haptics`，不抓整个页面，不然关掉以后印章还留在内存里。
+        .onAppear { stage.onContact = { [haptics] in haptics.thud() } }
     }
 }
