@@ -340,6 +340,8 @@ struct ChopStageView: View {
     var clear: ClosedRange<CGFloat> = 0.12...0.62
     let stage: ChopStage
     let scene: IncenseScene
+    /// 加载画面让开了。
+    var isOpen = true
     /// 印章要现算，摆好了叫一声。没好之前，外面用加载画面盖住。
     var onReady: () -> Void = {}
 
@@ -353,6 +355,9 @@ struct ChopStageView: View {
                 stage.setUp(await scene.loadAssets())
                 await stage.settle()
                 onReady()
+            }
+            .task(id: isOpen) {
+                guard isOpen else { return }
                 // 线条走完，让印章先立一会儿，看清楚了再盖。
                 try? await Task.sleep(for: .seconds(LogoLoading.leaving + (stamping ? 0.6 : 0)))
                 stage.isCovered = false

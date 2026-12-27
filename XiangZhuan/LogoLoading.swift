@@ -1,17 +1,29 @@
 import SwiftUI
 import UIKit
 
-/// 加载时盖住整个屏幕：只有 logo 的线条，从左边画进来，绕一个 S，好了就从右边流走。
+/// 加载时盖住整个屏幕：只有 logo 的线条，从左边画进来，绕一个 S，再从右边流走。
+///
+/// 要么不放，要放就放完：很快就好的，线条不出来；出来了，就画完整再走。
 struct LogoLoading: View {
     var isReady: Bool
+    /// 开始退场，后面的画面露出来了。
+    @Binding var isOpen: Bool
     /// 纸上用墨色的线，不然是深底浅线。
-    var isPaper = false
-    @State private var began = Date.now
-    @State private var exit: LogoLines.Exit?
+    var isPaper: Bool
+    /// 先等这么久，还没好才放线条。
+    var grace: TimeInterval
+    @State private var showsLines: Bool
+    @State private var isDrawn = false
     @State private var isGone = false
 
-    /// 好了以后多久画面就看得清了。
+    /// 退场多久以后画面就看得清了。
     static let leaving: TimeInterval = 0.8
+
+    init(isReady: Bool, isOpen: Binding<Bool>, isPaper: Bool, grace: TimeInterval) {
+        (self.isReady, self.isPaper, self.grace) = (isReady, isPaper, grace)
+        _isOpen = isOpen
+        _showsLines = State(initialValue: grace == 0)
+    }
 
     /// 和印章页那张纸在灯下的明暗一样，退场时接得上。
     private static let paper = LinearGradient(stops: (0...20).map { i in
@@ -22,32 +34,40 @@ struct LogoLoading: View {
     var body: some View {
         if !isGone {
             ZStack {
-                Group { if isPaper { Self.paper } else { Color("LaunchBackground") } }.opacity(exit == nil ? 1 : 0)
-                LogoLines(color: isPaper ? UIColor(red: 0.19, green: 0.13, blue: 0.09, alpha: 0.85) : UIColor(red: 0.95, green: 0.91, blue: 0.85, alpha: 0.9), exit: exit)
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(!isReady)
-            .accessibilityElement()
-            .accessibilityLabel("正在加载")
-            .onChange(of: isReady, initial: true) { _, ready in
-                guard ready, exit == nil else { return }
-                // 线条刚冒头就好了，直接淡出；画到一半好了，画面马上出来，线条边画边流走，不让人多等。
-                let waited = Date.now.timeIntervalSince(began)
-                let isQuick = waited < 0.35, isDrawn = waited > 1.4
-                withAnimation(isQuick ? .easeOut(duration: 0.3) : .easeInOut(duration: 0.6).delay(isDrawn ? 0.2 : 0)) {
-                    exit = isQuick ? .fade : .flow
-                } completion: {
-                    isGone = true
+                Group { if isPaper { Self.paper } else { Color("LaunchBackground") } }.opacity(isOpen ? 0 : 1)
+                if showsLines {
+                    LogoLines(color: isPaper ? UIColor(red: 0.19, green: 0.13, blue: 0.09, alpha: 0.85) : UIColor(red: 0.95, green: 0.91, blue: 0.85, alpha: 0.9), isLeaving: isOpen) { isDrawn = true }
                 }
             }
+            .ignoresSafeArea()
+            .allowsHitTesting(!isOpen)
+            .accessibilityElement()
+            .accessibilityLabel("正在加载")
+            .task {
+                guard !showsLines else { return }
+                try? await Task.sleep(for: .seconds(grace))
+                if !isOpen { showsLines = true }
+            }
+            .onChange(of: isReady, initial: true) { leave() }
+            .onChange(of: isDrawn) { leave() }
+        }
+    }
+
+    private func leave() {
+        guard isReady, !isOpen, isDrawn || !showsLines else { return }
+        withAnimation(showsLines ? .easeInOut(duration: 0.6).delay(0.2) : .easeOut(duration: 0.25)) {
+            isOpen = true
+        } completion: {
+            isGone = true
         }
     }
 }
 
 extension View {
     /// 没好之前整个屏幕只有 logo 的线条。
-    func logoLoading(until isReady: Bool, isPaper: Bool = false) -> some View {
-        accessibilityHidden(!isReady).overlay { LogoLoading(isReady: isReady, isPaper: isPaper) }
+    /// - Parameter grace: 可能很快就好的，先等这么久，还没好才放线条。
+    func logoLoading(until isReady: Bool, isOpen: Binding<Bool>, isPaper: Bool = false, grace: TimeInterval = 0) -> some View {
+        accessibilityHidden(!isOpen.wrappedValue).overlay { LogoLoading(isReady: isReady, isOpen: isOpen, isPaper: isPaper, grace: grace) }
     }
 }
 
@@ -55,25 +75,27 @@ extension View {
 ///
 /// 动画交给系统的绘图进程，App 自己忙着加载时也不会卡。
 struct LogoLines: UIViewRepresentable {
-    enum Exit { case fade, flow }
     var color: UIColor
-    var exit: Exit?
+    var isLeaving: Bool
+    /// 整条画完了。
+    var onDrawn: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeUIView(context: Context) -> LogoLinesView { LogoLinesView(color: color, isStill: reduceMotion) }
-    func updateUIView(_ view: LogoLinesView, context: Context) { if let exit { view.leave(exit) } }
+    func makeUIView(context: Context) -> LogoLinesView { LogoLinesView(color: color, isStill: reduceMotion, onDrawn: onDrawn) }
+    func updateUIView(_ view: LogoLinesView, context: Context) { if isLeaving { view.leave() } }
 }
 
 final class LogoLinesView: UIView {
     private let color: UIColor
     private let isStill: Bool
+    private let onDrawn: () -> Void
     private var lines: [CAShapeLayer] = []
     private var hasLeft = false
     /// 线条走得快，60 帧会看出一跳一跳，用上高刷新率的屏幕。
     private static let smooth = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
 
-    init(color: UIColor, isStill: Bool) {
-        (self.color, self.isStill) = (color, isStill)
+    init(color: UIColor, isStill: Bool, onDrawn: @escaping () -> Void) {
+        (self.color, self.isStill, self.onDrawn) = (color, isStill, onDrawn)
         super.init(frame: .zero)
         isUserInteractionEnabled = false
     }
@@ -92,6 +114,8 @@ final class LogoLinesView: UIView {
     /// 从左往右画进来；还没好的话，一段亮光沿着线慢慢流过去。
     private func draw() {
         let now = CACurrentMediaTime()
+        // 这时屏幕里的部分都画到了，只剩右边画外的一小截。静止的线条也停一下，不要一闪就没。
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isStill ? 0.6 : 1.4)) { [onDrawn] in onDrawn() }
         func add(_ opacity: Float) -> CAShapeLayer {
             let line = CAShapeLayer()
             line.strokeColor = color.cgColor
@@ -138,10 +162,9 @@ final class LogoLinesView: UIView {
         }
     }
 
-    func leave(_ exit: LogoLines.Exit) {
+    func leave() {
         guard !hasLeft else { return }
         hasLeft = true
-        let isFlowing = exit == .flow && !isStill
         func change(_ target: CALayer, _ key: String, from: Any, to: Any, _ duration: TimeInterval) {
             let change = CABasicAnimation(keyPath: key)
             (change.fromValue, change.toValue) = (from, to)
@@ -152,8 +175,8 @@ final class LogoLinesView: UIView {
             change.isRemovedOnCompletion = false
             target.add(change, forKey: "leave." + key)
         }
-        change(layer, "opacity", from: 1, to: 0, isFlowing ? 0.7 : 0.3)
-        guard isFlowing else { return }
+        change(layer, "opacity", from: 1, to: 0, isStill ? 0.3 : 0.7)
+        guard !isStill else { return }
         // 尾巴跟着走，从右边出去；流着的光先熄掉。
         for line in lines.prefix(Self.strands.count) { change(line, "strokeStart", from: 0, to: 1, 0.7) }
         for light in lines.dropFirst(Self.strands.count) { change(light, "opacity", from: 1, to: 0, 0.15) }
