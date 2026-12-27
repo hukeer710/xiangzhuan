@@ -229,5 +229,5 @@ public struct Weathering: Sendable {
     private static func linear(_ c: SIMD3<Float>) -> SIMD3<Float> { SIMD3(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2)) }
 
     private static let curve: [UInt8] = (0...4095).map { UInt8(pow(Float($0) / 4095, 1 / 2.2) * 255 + 0.5) }
-    @inline(__always) private static func encode(_ x: Float) -> UInt8 { curve[Int(min(max(x, 0), 1) * 4095)] }
+    @inline(__always) static func encode(_ x: Float) -> UInt8 { curve[Int(min(max(x, 0), 1) * 4095)] }
 }

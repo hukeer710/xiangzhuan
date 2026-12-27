@@ -104,3 +104,25 @@ struct RecordStore {
         return result
     }
 }
+
+#if DEBUG
+extension RecordStore {
+    /// 编一些记录：最近 `days` 天每天一两炉，第 9 天前灭过一次。
+    func fake(days: Int) {
+        let calendar = Calendar.current, molds = Catalog.items(in: .mold)
+        for back in (1...days).reversed() {
+            let day = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: .now))!
+            var loadout = Loadout()
+            loadout.equip(molds[back % 8])
+            for hour in back % 3 == 0 ? [6, 21] : [21] {
+                let end = calendar.date(byAdding: .minute, value: hour * 60 + back % 40, to: day)!, length = TimeInterval(loadout.minutes * 60)
+                if back == 9, hour == 6 {
+                    save(FocusResult(outcome: .extinguished, startedAt: end - length / 2, endedAt: end, plannedDuration: length), loadout: loadout, isHandmade: true)
+                    continue
+                }
+                save(FocusResult(outcome: .completed, startedAt: end - length, endedAt: end, plannedDuration: length), loadout: loadout, isHandmade: back % 4 != 0)
+            }
+        }
+    }
+}
+#endif

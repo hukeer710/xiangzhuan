@@ -22,13 +22,14 @@ final class SceneAssets {
         "bronze_color", "gilt_color", "loose_color", "peacock_color",
         "brass_color", "honed_color", "bamboo_color", "feather_color", "glow",
         "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
+        "xuan_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
         "bronze_normal", "gilt_normal", "brass_normal", "honed_normal", "bamboo_normal", "loose_normal", "feather_normal",
-        "crane_normal", "pheasant_normal", "enamel_normal",
+        "crane_normal", "pheasant_normal", "enamel_normal", "xuan_normal", "paste_normal",
     ]
-    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal"]
+    private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal", "paste_rough"]
     private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
 
     init() async {
@@ -175,6 +176,36 @@ final class SceneAssets {
         var m = UnlitMaterial(program: additive)
         m.color = .init(tint: UIColor(white: 0.55, alpha: 1), texture: texture("glow", clamp: true))
         m.writesDepth = false
+        return m
+    }
+
+    /// 印章的一块表面：贴图是给它单独算的，正好铺满，不重复。
+    func carved(_ surface: ChopSurface, clearcoat: Float, clearcoatRoughness: Float) -> PhysicallyBasedMaterial {
+        func texture(_ raster: Raster, _ semantic: TextureResource.Semantic) -> MaterialParameters.Texture? {
+            guard let image = raster.image, let resource = try? TextureResource(image: image, options: .init(semantic: semantic)) else { return nil }
+            let d = MTLSamplerDescriptor()
+            (d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy) = (.linear, .linear, .linear, 8)
+            (d.sAddressMode, d.tAddressMode) = (.clampToEdge, .clampToEdge)
+            return .init(resource, sampler: .init(d))
+        }
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: .white, texture: texture(surface.color, .color))
+        m.roughness = .init(scale: 1, texture: texture(surface.rough, .raw))
+        m.metallic = .init(scale: 1, texture: texture(surface.metal, .raw))
+        if let normal = texture(surface.normal, .normal) { m.normal = .init(texture: normal) }
+        m.emissiveColor = .init(texture: texture(surface.glow, .color))
+        m.emissiveIntensity = 1
+        m.clearcoat = .init(floatLiteral: clearcoat)
+        m.clearcoatRoughness = .init(floatLiteral: clearcoatRoughness)
+        return m
+    }
+
+    /// 只用透明度画出形状的一层颜色，会受光：纸上的印泥。
+    func stain(_ tint: UIColor, mask: TextureResource?, roughness: Float = 1) -> PhysicallyBasedMaterial {
+        var m = plain(tint, roughness: roughness)
+        // 全透明的地方也会反光，露出一个方框，所以不要高光。
+        m.specular = 0.0
+        m.blending = .transparent(opacity: .init(scale: 1, texture: mask.map { .init($0) }))
         return m
     }
 

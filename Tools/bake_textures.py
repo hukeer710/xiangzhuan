@@ -836,9 +836,33 @@ def light():
     Image.fromarray(smoke).save(OUT / "smoke.png", optimize=True)
 
 
+# ---------- 印章 ----------
+
+def xuan():
+    """宣纸：米白，看得见一丝丝的纤维和帘纹。"""
+    n = 1024
+    cloud, tooth = noise(n, n, 2, 30, 0.9), noise(n, n, 80, 500, 0.1)
+    lines = 0.5 + 0.5 * np.sin(np.arange(n) / n * 2 * np.pi * 96)[:, None]
+    hairs = scratches(n, 700, 0.06 * n)
+    tone = 1 + 0.025 * cloud + 0.018 * tooth - 0.012 * lines
+    col = mix(np.broadcast_to(lin(0.90, 0.855, 0.765), (n, n, 3)) * tone[..., None], lin(0.97, 0.94, 0.87), hairs * 0.6)
+    save_color("xuan_color", col, 91)
+    save_normal("xuan_normal", tooth * 0.5 + cloud * 0.8 + hairs * 0.5, 0.7)
+
+
+def paste():
+    """印泥：艾绒拌的油膏，拍上去是一颗颗的小疙瘩，油亮。"""
+    n = 512
+    lumps, fine, broad = noise(n, n, 24, 90, 0.5), noise(n, n, 60, 220, 0.2), noise(n, n, 2, 8, 1.0)
+    h = lumps * 1.3 + fine * 0.35 + broad * 0.8
+    save_normal("paste_normal", h, 0.42)
+    save_gray("paste_rough", 0.46 + 0.10 * lumps + 0.06 * fine + 0.05 * broad)
+
+
 GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze,
               ru=ru, gilt=gilt, metal=metal, honed=honed, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
-              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain)
+              crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain,
+              xuan=xuan, paste=paste)
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

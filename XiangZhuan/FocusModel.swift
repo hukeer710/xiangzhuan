@@ -68,6 +68,25 @@ final class FocusModel {
 
     /// 到现在为止烧完的炉（熄灭的不算），决定解锁了哪些收藏品。
     private var finished = Practice()
+    /// 刚烧完这一炉得到的印章，烧完的画面之后展示。开始下一炉时清空。
+    private(set) var newChops: [EarnedChop] = []
+    /// 每枚印章做到了多少。
+    private(set) var chopTally: [String: Int] = [:]
+    /// 有还没展示过的印章，在印谱里等着。
+    private(set) var hasUnseenChops = false
+
+    /// 进度跟着日子走，过了一天要重算。打开专注记录时叫一次。
+    func reviewChops() {
+        chopTally = records.reviewChops().tally
+        hasUnseenChops = records.hasUnseenChops()
+    }
+
+    func markChopsSeen() {
+        records.markChopsSeen()
+        newChops = []
+        hasUnseenChops = false
+    }
+
     /// 刚烧完这一炉新解锁的东西（收藏品名字，或"快速打篆"），烧完的画面上提示一下。开始下一炉时清空。
     private(set) var newUnlocks: [String] = []
     /// 用户选的装备。没解锁的会被 `loadout` 换回默认款。
@@ -184,6 +203,8 @@ final class FocusModel {
         self.records = store
         finished = store.practice()
         session = Self.loadSession() ?? FocusSession()
+        // 以前的记录够得上的印章，这时补发；打开印谱时一起展示。
+        reviewChops()
         // App 被系统杀掉后重新打开：当作"回来了"，让 Engine 判定离开期间发生了什么。
         session.didReturn(at: .now)
         ambience.onHeadphonesLost = { [weak self] in self?.isSoundOn = false }
@@ -214,6 +235,7 @@ final class FocusModel {
             ritual = Ritual()
             isHandmade = true
             newUnlocks = []
+            newChops = []
             liftHaste = 0
             isSpoonEmpty = false
             isTouchSpent = false
@@ -261,6 +283,7 @@ final class FocusModel {
         update { $0.reset() }
         prepareTable()
         newUnlocks = []
+        newChops = []
     }
 
     func progress(at now: Date) -> Double { session.progress(at: now) }
@@ -478,6 +501,10 @@ final class FocusModel {
                 finished = records.practice()
                 newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map { $0.category == .mold ? "\($0.name)篆" : $0.name }
                 if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
+                let review = records.reviewChops()
+                chopTally = review.tally
+                newChops = review.fresh
+                hasUnseenChops = records.hasUnseenChops()
             }
             resetEffects()
 
