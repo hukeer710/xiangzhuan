@@ -35,9 +35,11 @@ struct ChopDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .tint(.brass)
         .onAppear {
-            stage.onContact = { haptics.thud() }
+            // 只抓要用的东西。直接写 `haptics` 会抓住整个页面，页面又抓着 `stage`，关掉以后谁也放不掉，看一枚多占几十兆。
+            let isFaceUp = $isFaceUp
+            stage.onContact = { [haptics] in haptics.thud() }
             // 视图更新到一半时不能改状态，等这一轮结束。
-            stage.onTurnOver = { up in Task { @MainActor in isFaceUp = up } }
+            stage.onTurnOver = { up in Task { @MainActor in isFaceUp.wrappedValue = up } }
         }
     }
 
