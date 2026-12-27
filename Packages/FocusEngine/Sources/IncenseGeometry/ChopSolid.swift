@@ -160,8 +160,6 @@ public struct ChopSolid: Sendable {
         /// 贴图的像素。
         var width: Int, height: Int
         var point: @Sendable (Float, Float) -> SIMD3<Float>
-        /// 刻着边款的那一面。
-        var isFront = false
         /// 表面本来就是公式给的，法线直接从公式量。
         var isSculpted = false
     }
@@ -171,7 +169,7 @@ public struct ChopSolid: Sendable {
         switch form {
         case .tile, .blossom, .plain, .beast, .casket:
             let r = Self.round, h = half
-            // 从右前方的棱上开始，绕印身一圈；前面单独一张，边款要更清楚。
+            // 从右前方的棱上开始，绕印身一圈；前面单独一张，要更清楚。
             let straight = SIMD2(h.x - r, h.y - r) * 2, arc = Float.pi / 2 * r
             let around = 2 * (straight.x + straight.y) + 4 * arc
             let up = body - r, tall = up + arc
@@ -195,7 +193,7 @@ public struct ChopSolid: Sendable {
             }
             let front = straight.x + arc
             var list = [
-                Chart(columns: isDressed ? 220 : 96, rows: isDressed ? 170 : 72, width: 1024, height: 1024, point: { u, v in wall(-arc / 2 + (1 - u) * front, v) }, isFront: true),
+                Chart(columns: isDressed ? 220 : 96, rows: isDressed ? 170 : 72, width: 1024, height: 1024, point: { u, v in wall(-arc / 2 + (1 - u) * front, v) }),
                 Chart(columns: 200, rows: isDressed ? 170 : 56, width: 1792, height: 640, point: { u, v in wall(front - arc / 2 + (1 - u) * (around - front), v) }),
             ]
             let flat = SIMD2(h.x - r, h.y - r)
@@ -235,12 +233,12 @@ public struct ChopSolid: Sendable {
                 }
                 let out = (edge - r) * (1 - (s - up - arc) / top)
                 return [d.x * out, solid.body, d.y * out]
-            }, isFront: true)]
+            })]
         case .boulder:
             // 接缝放在背后。
             return [Chart(columns: 240, rows: 130, width: 2048, height: 1024, point: { u, v in
                 solid.boulder.point(angle: -.pi / 2 - u * 2 * .pi, t: 1 - (1 - v) * (1 - v) * (1 - v * 0.2)) * 1000
-            }, isFront: true, isSculpted: true)]
+            }, isSculpted: true)]
         }
     }
 

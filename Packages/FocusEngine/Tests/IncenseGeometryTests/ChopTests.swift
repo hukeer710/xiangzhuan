@@ -4,7 +4,7 @@ import Testing
 import simd
 
 struct ChopTests {
-    @Test("篆字的笔画都在格子里，并且撑满格子", arguments: Array("七日三旬百桂月元旦初香六合氣長不息工巧神無滅圓重燃曉四時天青寒夜千端杏桃槐蒲荷蘭菊陽葭臘春節宵清明午夕中秋冬至聖誕"))
+    @Test("篆字的笔画都在格子里，并且撑满格子", arguments: Array("七日三旬百桂月元旦初香六合氣長不息工巧神無滅圓重燃曉四時天青寒夜千端杏桃槐蒲荷蘭菊陽葭臘春節宵清明午夕中秋冬至"))
     func glyphsFillTheirCell(_ character: Character) throws {
         let strokes = try #require(ChopGlyph.strokes(character))
         #expect(strokes.allSatisfy { $0.count >= 2 })
@@ -81,7 +81,7 @@ struct ChopSolidTests {
     func hugsTheSurface(_ i: Int) {
         let solid = Self.solids[i]
         let isBoulder = if case .boulder = solid.form { true } else { false }
-        for surface in solid.surfaces(.jade, lump: ChopLump("days/2"), note: nil, detail: 0.05) {
+        for surface in solid.surfaces(.jade, lump: ChopLump("days/2"), detail: 0.05) {
             let m = surface.mesh
             var off = 0, bad = 0, flipped = 0
             for (p, n) in zip(m.positions, m.normals) {
@@ -128,7 +128,7 @@ struct ChopSolidTests {
     ])
     func siblingsDiffer(_ skin: ChopSkin, _ names: [String]) {
         let means = names.map { name -> SIMD3<Float> in
-            let pixels = Self.solids[0].surfaces(skin, lump: ChopLump(name), note: nil, detail: 0.08)[0].color.pixels
+            let pixels = Self.solids[0].surfaces(skin, lump: ChopLump(name), detail: 0.08)[0].color.pixels
             var sum = SIMD3<Float>()
             for k in stride(from: 0, to: pixels.count, by: 4) { sum += [Float(pixels[k]), Float(pixels[k + 1]), Float(pixels[k + 2])] }
             return sum / Float(pixels.count / 4)
@@ -144,7 +144,7 @@ struct ChopSolidTests {
     @Test("没盖过印的石料，底边不沾印泥")
     func blankIsClean() {
         func reds(_ isUsed: Bool) -> Int {
-            let pixels = Self.solids[0].surfaces(.qingtian, lump: ChopLump("days/0"), note: nil, isUsed: isUsed, detail: 0.2)[0].color.pixels
+            let pixels = Self.solids[0].surfaces(.qingtian, lump: ChopLump("days/0"), isUsed: isUsed, detail: 0.2)[0].color.pixels
             return stride(from: 0, to: pixels.count, by: 4).filter { Int(pixels[$0]) > Int(pixels[$0 + 1]) * 2 }.count
         }
         #expect(reds(true) > 0)
@@ -152,7 +152,7 @@ struct ChopSolidTests {
     }
 
     private static func greens(_ skin: ChopSkin, _ name: String) -> [Int] {
-        let pixels = solids[0].surfaces(skin, lump: ChopLump(name), note: nil, detail: 0.08)[0].color.pixels
+        let pixels = solids[0].surfaces(skin, lump: ChopLump(name), detail: 0.08)[0].color.pixels
         return stride(from: 1, to: pixels.count, by: 4).map { Int(pixels[$0]) }
     }
 }

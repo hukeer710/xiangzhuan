@@ -75,7 +75,7 @@ extension ChopDesign {
         case .milestone: (.beast, .niujiao)
         case .monthly: (.blossom(month: (ChopBook.monthly.firstIndex(of: chop) ?? 0) + 1), .furong)
         // 每个节日一块石头。
-        case .festival: (.boulder([1, 2, 3, 11, 5, 6, 7, 8, 9, 10][ChopBook.festivals.firstIndex(of: chop) ?? 0]), .jixue)
+        case .festival: (.boulder([1, 2, 3, 11, 5, 6, 7, 8, 9][ChopBook.festivals.firstIndex(of: chop) ?? 0]), .jixue)
         }
         // 笔画密的用朱文，线细也清楚；笔画少的用白文，才压得住。
         faces = switch chop.id {
@@ -118,7 +118,6 @@ extension ChopDesign {
         case "festival.midautumn": [Face("中秋", red: false, .moon)]
         case "festival.chongyang": [Face("重陽", red: true, .mountain)]
         case "festival.solstice": [Face("冬至", red: false, .snow)]
-        case "festival.christmas": [Face("聖誕", red: true, .tree)]
         default: [Face("", red: true)]
         }
     }
@@ -135,7 +134,7 @@ struct ChopExhibit: Equatable {
     var grade: ChopGrade
     /// 还没得到的是一块没刻字的石料。
     var state: State
-    /// 边款，分成几小段：哪年、几月几日、什么图案、多久。
+    /// 落款，写在印文旁边的几行小字：哪年、几月几日、什么图案。
     var note: [String]
 
     /// 得到过的一枚。
@@ -157,22 +156,20 @@ struct ChopExhibit: Equatable {
     }
 }
 
-/// 边款上的字。古人在印章侧面刻日期和缘由。
-/// 用繁体：宋体的字库里没有几个简化字，刻在石头上也更像样。
+/// 印文旁边的落款：日期和缘由。用繁体，和印文一致。
 enum ChopInscription {
     static func note(_ earned: EarnedChop, calendar: Calendar = Calendar(identifier: .gregorian)) -> [String] {
         let day = calendar.dateComponents([.year, .month, .day], from: earned.date)
         let digits = Array("〇一二三四五六七八九")
         func spelled(_ year: String) -> String { String(year.compactMap { $0.wholeNumberValue.map { digits[$0] } }) }
         let year = spelled(String(day.year ?? 0)), mold = Catalog.item(id: earned.mold)?.name ?? "香"
-        // 有日子的刻它是哪一年的：元旦印在 12 月 31 日得到，刻的也是新的一年。
+        // 有日子的写它是哪一年的：元旦印在 12 月 31 日得到，写的也是新的一年。
         if let chop = earned.chop, chop.category.isDated {
             let name = traditional(chop.levels[earned.level].name)
-            return ["\(spelled(earned.occasion))年", name, chop.category == .monthly ? feat(chop, earned.level) : "\(traditional(mold))一爐"]
+            return ["\(spelled(earned.occasion))年\(name)", chop.category == .monthly ? feat(chop, earned.level) : "\(traditional(mold))一爐"]
         }
-        let minutes = FocusStats.wholeMinutes(earned.duration)
-        return ["\(year)年", "\(number(day.month ?? 1))月\(number(day.day ?? 1))日", "\(traditional(mold))一爐", minutes > 0 ? "\(number(minutes))分" : ""]
-            .filter { !$0.isEmpty }
+        // 最多三行，再多就碰到印章脚边了。烧了多久在专注记录里看。
+        return ["\(year)年", "\(number(day.month ?? 1))月\(number(day.day ?? 1))日", "\(traditional(mold))一爐"]
     }
 
     /// 这个月做到了什么。

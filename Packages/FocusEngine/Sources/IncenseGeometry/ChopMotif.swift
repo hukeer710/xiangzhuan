@@ -4,8 +4,8 @@ import CoreGraphics
 public enum ChopMotif: String, Sendable, CaseIterable {
     /// 元旦：日出。春节：鱼。元宵：灯。清明：柳。端午：龙舟。
     case sunrise, fish, lantern, willow, boat
-    /// 七夕：鹊桥。中秋：云里的月亮。重阳：山。冬至：雪花。圣诞：树。
-    case bridge, moon, mountain, snow, tree
+    /// 七夕：鹊桥。中秋：云里的月亮。重阳：山。冬至：雪花。
+    case bridge, moon, mountain, snow
 
     /// 图案占多大，毫米。
     public static let size = CGSize(width: 10.6, height: 5.8)
@@ -62,9 +62,6 @@ public enum ChopMotif: String, Sendable, CaseIterable {
             return Self.union([ridge.subtracting(Self.union(folds), using: .winding), Self.disc(-3.9, -2.1, 0.7)])
         case .snow:
             return Self.union([Self.flake(0, 0, 2.6, 0.50, barbs: true), Self.flake(-4.1, 1.1, 1.05, 0.38, barbs: false), Self.flake(4.1, -1.1, 1.05, 0.38, barbs: false)])
-        case .tree:
-            let layers = [(-1.75, 1.25, -0.45), (-1.0, 1.95, 0.75), (0, 2.6, 2.0)].map { top, half, base in Self.shape([(0, top - 0.3), (half, base), (-half, base)]) }
-            return Self.union(layers + [Self.line([(0, 1.9), (0, 2.6)], 0.8), Self.star(0, -2.15, 0.85), Self.star(-3.8, -0.4, 1.0), Self.star(3.8, 0.7, 1.0), Self.disc(-3.4, 2.0, 0.3), Self.disc(3.3, -1.7, 0.3)])
         }
     }
 

@@ -216,31 +216,32 @@ enum ChopCarving {
     /// 印文图片的边长是印面长边的多少倍。
     static let margin: CGFloat = 1.08
 
-    /// 边款：竖着刻的小字，从右往左。白色是刻掉的地方。
-    static func note(_ columns: [String], width: Int, height: Int) -> CGImage? {
-        let longest = columns.map(\.count).max() ?? 1
-        let step = min(CGFloat(height) * 0.94 / CGFloat(longest), CGFloat(width) / CGFloat(columns.count) * 0.82)
-        let font = noteFont(size: step * 0.96)
-        return mask(width: width, height: height) { context in
+    /// 落款：写在纸上的几行小字，竖着写，从右往左，头一行顶格。
+    /// - Returns: 遮罩，和它在纸上有多大（米）。
+    static func signature(_ columns: [String]) -> (image: CGImage, size: CGSize)? {
+        guard let longest = columns.map(\.count).max(), longest > 0 else { return nil }
+        // 纸是斜着看的，上下会压扁，所以字距放宽一点。
+        let step = min(0.0205, 0.142 / CGFloat(longest)), glyph = step * 0.80, lane = glyph * 1.42, pixels: CGFloat = 9000
+        let size = CGSize(width: lane * CGFloat(columns.count), height: step * CGFloat(longest))
+        let font = signatureFont(size: glyph * pixels)
+        let image = mask(width: Int(size.width * pixels), height: Int(size.height * pixels)) { context in
             UIGraphicsPushContext(context)
-            let total = step * 1.18 * CGFloat(columns.count)
             for (i, column) in columns.enumerated() {
-                let x = (CGFloat(width) + total) / 2 - (CGFloat(i) + 0.5) * step * 1.18
+                let x = (size.width - (CGFloat(i) + 0.5) * lane) * pixels
                 for (k, character) in column.enumerated() {
-                    let text = NSAttributedString(string: String(character), attributes: [.font: font, .foregroundColor: UIColor.white, .strokeColor: UIColor.white, .strokeWidth: -5])
+                    let text = NSAttributedString(string: String(character), attributes: [.font: font, .foregroundColor: UIColor.white])
                     let box = text.size()
-                    text.draw(at: CGPoint(x: x - box.width / 2, y: CGFloat(height) * 0.03 + (CGFloat(k) + 0.5) * step - box.height / 2))
+                    text.draw(at: CGPoint(x: x - box.width / 2, y: (CGFloat(k) + 0.5) * step * pixels - box.height / 2))
                 }
             }
             UIGraphicsPopContext()
-        } shade: { _, _ in 1 }
+        } shade: { x, y in 0.80 + 0.16 * Noise.fractal(SIMD2(Float(x), Float(y)) * 0.02, octaves: 3, seed: 7) }
+        return image.map { ($0, size) }
     }
 
-    private static func noteFont(size: CGFloat) -> UIFont {
-        for name in ["HiraMinProN-W6", "HiraMinProN-W3"] {
-            if let font = UIFont(name: name, size: size) { return font }
-        }
-        let base = UIFont.systemFont(ofSize: size, weight: .regular)
+    private static func signatureFont(size: CGFloat) -> UIFont {
+        if let font = UIFont(name: "HiraMinProN-W6", size: size) { return font }
+        let base = UIFont.systemFont(ofSize: size, weight: .semibold)
         return base.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? base
     }
 

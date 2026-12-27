@@ -123,10 +123,9 @@ extension ChopBook {
         .init("midautumn", "中秋", .lunar(month: 8, days: 14...16), .evening, rule: "八月十四到十六，晚上 6 点以后烧完一炉"),
         .init("chongyang", "重阳", .lunar(month: 9, days: 8...10), .minutes(60), rule: "九月初八到初十，烧完一炉 60 分钟以上的香"),
         .init("solstice", "冬至", .solar(from: (12, 21), to: (12, 23)), .minutes(40), rule: "12 月 21 日到 23 日，烧完一炉 40 分钟以上的香"),
-        .init("christmas", "圣诞", .solar(from: (12, 24), to: (12, 26)), rule: "12 月 24 日到 26 日，烧完一炉"),
     ]
 
-    /// 10 枚节令印。
+    /// 9 枚节令印。
     public static let festivals: [Chop] = calendarOfFestivals.map { Chop($0.id, .festival, [($0.name, $0.rule, $0.goal)], unit: $0.unit, renewal: .yearly) }
 
     // MARK: - 日子

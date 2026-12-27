@@ -106,7 +106,7 @@ struct RecordsView: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
                     if focus.hasUnseenChops {
-                        Text("新").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
+                        Text("新").font(.caption.bold()).fixedSize().padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
                     }
                     ForEach(chops.prefix(3)) { record in
                         if let chop = record.earned.chop {
@@ -125,7 +125,7 @@ struct RecordsView: View {
     private static func bookCount(_ earned: [EarnedChop]) -> String {
         let dated = Set(earned.filter { $0.chop?.category.isDated == true }.map(\.issueID)).count
         let permanent = Set(earned.map(\.issueID)).count - dated
-        return "得到 \(permanent) / \(ChopBook.all.count) 枚" + (dated > 0 ? "，月令节令 \(dated) 枚" : "")
+        return "\(permanent) / \(ChopBook.all.count) 枚" + (dated > 0 ? "，月令节令 \(dated) 枚" : "")
     }
 
     private func rows(_ records: [FocusRecord]) -> some View {

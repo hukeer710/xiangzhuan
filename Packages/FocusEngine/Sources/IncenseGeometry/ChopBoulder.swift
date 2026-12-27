@@ -25,7 +25,7 @@ public struct ChopBoulder: Sendable {
         swell = [pick(4, 0.015, 0.05), pick(5, 0.012, 0.035), pick(6, 0.006, 0.016)]
         lean = [pick(7, -0.0048, 0.0048), pick(8, -0.002, 0.002)]
         (shoulder, dome) = (pick(9, 0.28, 0.55), pick(10, 1.8, 3.2))
-        // 斜面大致围着石头分开，前面那一面总要有，边款刻在上面。
+        // 斜面大致围着石头分开，前面那一面总要有。
         let start = pick(11, 0, 1.2)
         cuts = (0..<5).map { i in
             let a = start + Float(i) * 1.257 + pick(12 + i, -0.4, 0.4), up = pick(20 + i, 0.36, 0.70), flat = (1 - up * up).squareRoot()

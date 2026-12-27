@@ -17,19 +17,19 @@ struct DatedChopTests {
         return [a.month!, a.day!, b.month!, b.day!]
     }
 
-    @Test("12 枚月令印都有三档，10 枚节令印，id 不和常设的重复")
+    @Test("12 枚月令印都有三档，9 枚节令印，id 不和常设的重复")
     func book() {
         #expect(ChopBook.monthly.count == 12)
         #expect(ChopBook.monthly.allSatisfy { $0.levels.count == 3 && $0.levels.map(\.goal) == $0.levels.map(\.goal).sorted() })
-        #expect(ChopBook.festivals.count == 10)
-        #expect(Set((ChopBook.all + ChopBook.monthly + ChopBook.festivals).map(\.id)).count == 37)
+        #expect(ChopBook.festivals.count == 9)
+        #expect(Set((ChopBook.all + ChopBook.monthly + ChopBook.festivals).map(\.id)).count == 36)
         // 一月和七月是同一种挑战。
         for i in 0..<6 { #expect(ChopBook.monthly[i].levels.map(\.rule) == ChopBook.monthly[i + 6].levels.map(\.rule)) }
     }
 
     @Test("2027 年的节日期限和规则文档一致", arguments: [
         ("newyear", [12, 31, 1, 1]), ("spring", [2, 6, 2, 12]), ("lantern", [2, 18, 2, 22]), ("qingming", [4, 4, 4, 6]), ("dragonboat", [6, 7, 6, 9]),
-        ("qixi", [8, 7, 8, 9]), ("midautumn", [9, 14, 9, 16]), ("chongyang", [10, 7, 10, 9]), ("solstice", [12, 21, 12, 23]), ("christmas", [12, 24, 12, 26]),
+        ("qixi", [8, 7, 8, 9]), ("midautumn", [9, 14, 9, 16]), ("chongyang", [10, 7, 10, 9]), ("solstice", [12, 21, 12, 23]),
     ])
     func windows(_ id: String, _ expected: [Int]) throws {
         let chop = try #require(ChopBook.chop(id: "festival.\(id)"))
@@ -138,8 +138,8 @@ struct DatedChopTests {
     func otherCalendar() {
         var buddhist = Calendar(identifier: .buddhist)
         buddhist.timeZone = Self.calendar.timeZone
-        let fresh = Book.review([Book.burn(Self.on(2027, 12, 25))], calendar: buddhist).fresh
-        #expect(fresh.contains { $0.id == "festival.christmas/0/2027" })
+        let fresh = Book.review([Book.burn(Self.on(2027, 12, 22), minutes: 40)], calendar: buddhist).fresh
+        #expect(fresh.contains { $0.id == "festival.solstice/0/2027" })
         #expect(ChopBook.monthIssue(at: Self.on(2027, 3, 1), calendar: buddhist).id == "month.3/2027")
     }
 }
