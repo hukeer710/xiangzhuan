@@ -17,7 +17,7 @@ enum ChopGrade: Int, CaseIterable, Identifiable {
 }
 
 /// 印章的外形。每一类印章用一种，不看字也能分清。
-enum ChopForm: String {
+enum ChopForm: Equatable {
     /// 素方章，没有钮。手艺。
     case plain
     /// 方章，瓦钮：顶上一道拱起的瓦片。坚持。
@@ -28,10 +28,10 @@ enum ChopForm: String {
     case gourd
     /// 大方章，狮钮。里程。
     case beast
-    /// 长方章，顶上刻当月的花。月令。
-    case blossom
-    /// 随形章，保留石头原来的样子。节令。
-    case boulder
+    /// 长方章，顶上刻当月（1 到 12）的花。月令。
+    case blossom(month: Int)
+    /// 随形章，保留石头原来的样子，每个节日是不同的一块。节令。
+    case boulder(Int)
     /// 不是印章，是装印章的锦盒：条件没写明的，得到之前只看得到它。
     case casket
 }
@@ -44,7 +44,9 @@ struct ChopDesign: Equatable {
         var text: String
         /// 朱文：字是红的；白文：字是白的，四周是红的。
         var isRed: Bool
-        init(_ text: String, red: Bool) { (self.text, isRed) = (text, red) }
+        /// 刻在字旁边的小图案，节令印才有。
+        var motif: ChopMotif?
+        init(_ text: String, red: Bool, _ motif: ChopMotif? = nil) { (self.text, isRed, self.motif) = (text, red, motif) }
     }
 
     var form: ChopForm
@@ -71,6 +73,9 @@ extension ChopDesign {
         case .hours: (.round, .baifurong)
         case .pairing: (.gourd, .zitan)
         case .milestone: (.beast, .niujiao)
+        case .monthly: (.blossom(month: (ChopBook.monthly.firstIndex(of: chop) ?? 0) + 1), .furong)
+        // 每个节日一块石头。
+        case .festival: (.boulder([1, 2, 3, 11, 5, 6, 7, 8, 9, 10][ChopBook.festivals.firstIndex(of: chop) ?? 0]), .jixue)
         }
         // 笔画密的用朱文，线细也清楚；笔画少的用白文，才压得住。
         faces = switch chop.id {
@@ -90,6 +95,30 @@ extension ChopDesign {
         case "hours.100": [Face("百時", red: false)]
         case "hours.300": [Face("三百", red: false)]
         case "hours.1000": [Face("千時", red: true)]
+        // 月令：当月的雅称。
+        case "month.1": [Face("端月", red: true)]
+        case "month.2": [Face("杏月", red: false)]
+        case "month.3": [Face("桃月", red: true)]
+        case "month.4": [Face("槐月", red: true)]
+        case "month.5": [Face("蒲月", red: true)]
+        case "month.6": [Face("荷月", red: false)]
+        case "month.7": [Face("蘭月", red: true)]
+        case "month.8": [Face("桂月", red: true)]
+        case "month.9": [Face("菊月", red: false)]
+        case "month.10": [Face("陽月", red: true)]
+        case "month.11": [Face("葭月", red: false)]
+        case "month.12": [Face("臘月", red: true)]
+        // 节令：节日的名字，旁边一个小图案。
+        case "festival.newyear": [Face("元旦", red: false, .sunrise)]
+        case "festival.spring": [Face("春節", red: true, .fish)]
+        case "festival.lantern": [Face("元宵", red: true, .lantern)]
+        case "festival.qingming": [Face("清明", red: true, .willow)]
+        case "festival.dragonboat": [Face("端午", red: true, .boat)]
+        case "festival.qixi": [Face("七夕", red: false, .bridge)]
+        case "festival.midautumn": [Face("中秋", red: false, .moon)]
+        case "festival.chongyang": [Face("重陽", red: true, .mountain)]
+        case "festival.solstice": [Face("冬至", red: false, .snow)]
+        case "festival.christmas": [Face("聖誕", red: true, .tree)]
         default: [Face("", red: true)]
         }
     }
@@ -134,11 +163,29 @@ enum ChopInscription {
     static func note(_ earned: EarnedChop, calendar: Calendar = Calendar(identifier: .gregorian)) -> [String] {
         let day = calendar.dateComponents([.year, .month, .day], from: earned.date)
         let digits = Array("〇一二三四五六七八九")
-        let year = String(String(day.year ?? 0).compactMap { $0.wholeNumberValue.map { digits[$0] } })
-        let mold = Catalog.item(id: earned.mold)?.name ?? "香"
+        func spelled(_ year: String) -> String { String(year.compactMap { $0.wholeNumberValue.map { digits[$0] } }) }
+        let year = spelled(String(day.year ?? 0)), mold = Catalog.item(id: earned.mold)?.name ?? "香"
+        // 有日子的刻它是哪一年的：元旦印在 12 月 31 日得到，刻的也是新的一年。
+        if let chop = earned.chop, chop.category.isDated {
+            let name = traditional(chop.levels[earned.level].name)
+            return ["\(spelled(earned.occasion))年", name, chop.category == .monthly ? feat(chop, earned.level) : "\(traditional(mold))一爐"]
+        }
         let minutes = FocusStats.wholeMinutes(earned.duration)
         return ["\(year)年", "\(number(day.month ?? 1))月\(number(day.day ?? 1))日", "\(traditional(mold))一爐", minutes > 0 ? "\(number(minutes))分" : ""]
             .filter { !$0.isEmpty }
+    }
+
+    /// 这个月做到了什么。
+    private static func feat(_ chop: Chop, _ level: Int) -> String {
+        let n = number(chop.levels[level].goal)
+        return switch (ChopBook.monthly.firstIndex(of: chop) ?? 0) % 6 {
+        case 0: "焚香\(n)日"
+        case 1: "香印\(n)樣"
+        case 2: "專注\(n)時"
+        case 3: "親手\(n)爐"
+        case 4: "長香\(n)爐"
+        default: "\(n)爐不滅"
+        }
     }
 
     /// 25 → 二十五，105 → 一百零五。只用得到三位数。

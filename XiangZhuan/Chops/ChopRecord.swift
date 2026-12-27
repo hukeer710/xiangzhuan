@@ -32,10 +32,23 @@ final class ChopRecord {
     }
 }
 
+/// 印章按哪一天算。调试时可以用 `-chopDay 2027-02-20` 假装今天是那一天，用来看还没到的节日。
+enum ChopClock {
+    static var now: Date {
+        #if DEBUG
+        if let day = pretended { return Calendar.current.startOfDay(for: day) + Date.now.timeIntervalSince(Calendar.current.startOfDay(for: .now)) }
+        #endif
+        return .now
+    }
+    #if DEBUG
+    private static let pretended = UserDefaults.standard.string(forKey: "chopDay").flatMap { try? Date($0, strategy: .iso8601.year().month().day()) }
+    #endif
+}
+
 extension RecordStore {
     /// 把全部记录过一遍，得到的印章存下来。
     /// - Returns: 这次新得到的，和每枚印章做到了多少。
-    func reviewChops(now: Date = .now) -> ChopBook.Review {
+    func reviewChops(now: Date = ChopClock.now) -> ChopBook.Review {
         // 读不出来时什么都不做：当成没有得到过，会把以前的又发一遍。
         guard let saved = try? context.fetch(FetchDescriptor<ChopRecord>()),
               let records = try? context.fetch(FetchDescriptor<FocusRecord>()) else { return .init() }
@@ -47,6 +60,11 @@ extension RecordStore {
         for award in review.fresh { context.insert(ChopRecord(award)) }
         try? context.save()
         return review
+    }
+
+    /// 得到过哪几枚（`EarnedChop.issueID`）。
+    func earnedIssues() -> Set<String> {
+        Set(((try? context.fetch(FetchDescriptor<ChopRecord>())) ?? []).map(\.earned.issueID))
     }
 
     /// 展示过了。

@@ -5,7 +5,7 @@ import simd
 ///
 /// 写成公式而不是拼几个零件，印钮和印身才能融成一整块；哪里是棱、哪里是凹、哪里薄得透光，也都能从公式里问出来。
 public struct ChopSolid: Sendable {
-    public enum Form: Sendable {
+    public enum Form: Sendable, Equatable {
         /// 方章，顶上一道拱起的瓦。
         case tile
         /// 素方章，没有钮。
@@ -18,10 +18,10 @@ public struct ChopSolid: Sendable {
         case beast
         /// 装印章的锦盒。
         case casket
-        /// 长方章，顶上浮雕一枝桂花。
-        case blossom
-        /// 随形章。
-        case boulder
+        /// 长方章，顶上浮雕这个月（1 到 12）的花。
+        case blossom(month: Int)
+        /// 随形章：第几块石头，每块的样子不同。
+        case boulder(Int)
     }
 
     public let form: Form
@@ -42,7 +42,13 @@ public struct ChopSolid: Sendable {
     /// 棱磨圆了多少。
     public static let round: Float = 1.15
 
-    public init(_ form: Form, half: SIMD2<Float>) { (self.form, self.half) = (form, half) }
+    private let spray: ChopSpray, boulder: ChopBoulder
+
+    public init(_ form: Form, half: SIMD2<Float>) {
+        (self.form, self.half) = (form, half)
+        spray = if case let .blossom(month) = form { .of(month) } else { .of(1) }
+        boulder = if case let .boulder(piece) = form { ChopBoulder(piece) } else { ChopBoulder(0) }
+    }
 
     // MARK: 形状
 
@@ -54,8 +60,8 @@ public struct ChopSolid: Sendable {
         case .round, .gourd: column(p)
         case .beast: Self.blend(box(p), ChopBeast.distance(p - [0, body, 0]), 1.2)
         case .casket: casket(p)
-        case .blossom: min(box(p), max((p.y - body - Self.spray([p.x, p.z])) * 0.62, box(SIMD3(p.x, min(p.y, 12), p.z))))
-        case .boulder: ChopBoulder.distance(p)
+        case .blossom: min(box(p), max((p.y - body - spray.height([p.x, p.z])) * 0.62, box(SIMD3(p.x, min(p.y, 12), p.z))))
+        case .boulder: boulder.distance(p)
         }
     }
 
@@ -110,7 +116,7 @@ public struct ChopSolid: Sendable {
 
     /// 轮廓在这个角度上离中心多远，毫米。
     public func reach(_ angle: Float) -> Float {
-        if form == .boulder { return ChopBoulder.reach(angle) * 1000 }
+        if case .boulder = form { return boulder.reach(angle) * 1000 }
         let d = SIMD2(cos(angle), sin(angle))
         var near: Float = 0, far = simd_length(half) * 1.2
         for _ in 0..<22 {
@@ -143,57 +149,6 @@ public struct ChopSolid: Sendable {
     static func blend(_ a: Float, _ b: Float, _ k: Float) -> Float {
         let h = max(k - abs(a - b), 0) / k
         return min(a, b) - h * h * k * 0.25
-    }
-
-    // MARK: 桂花
-
-    private struct Flower { var at: SIMD2<Float>, size: Float, turn: Float, lift: Float }
-    private struct Leaf { var from: SIMD2<Float>, to: SIMD2<Float>, bend: Float, width: Float }
-    private static let flowers = [
-        Flower(at: [-2.4, 1.6], size: 3.9, turn: 0.3, lift: 1.0), Flower(at: [3.0, -1.6], size: 3.6, turn: 1.0, lift: 0.85),
-        Flower(at: [-2.2, -5.8], size: 3.1, turn: 0.1, lift: 0.7), Flower(at: [2.9, 5.6], size: 2.8, turn: 0.6, lift: 0.6),
-    ]
-    private static let leaves = [
-        Leaf(from: [-1.2, 3.0], to: [-5.6, 12.6], bend: 1.3, width: 2.3), Leaf(from: [1.2, 5.5], to: [5.2, 13.2], bend: -1.0, width: 2.0),
-        Leaf(from: [1.8, -4.0], to: [6.2, -12.6], bend: -1.2, width: 2.3), Leaf(from: [-1.8, -7.0], to: [-5.0, -13.4], bend: 1.0, width: 1.9),
-        Leaf(from: [-4.6, 0.4], to: [-7.4, -5.2], bend: -0.8, width: 1.5), Leaf(from: [5.2, 0.5], to: [7.5, 6.2], bend: -0.7, width: 1.4),
-    ]
-    private static let buds: [SIMD3<Float>] = [[0.6, 9.3, 1.05], [-1.0, -10.4, 1.0], [6.0, -4.9, 0.85], [-6.6, 4.3, 0.9]]
-
-    /// 浮雕在这一点高出多少。
-    static func spray(_ p: SIMD2<Float>) -> Float {
-        var h: Float = 0
-        for leaf in leaves {
-            let axis = leaf.to - leaf.from, length = simd_length(axis), along = axis / length
-            let q = p - leaf.from, t = simd_dot(q, along) / length
-            guard t > -0.05, t < 1.05 else { continue }
-            let s = min(max(t, 0), 1), side = q.x * along.y - q.y * along.x - leaf.bend * 4 * s * (1 - s)
-            let w = leaf.width * pow(max(sin(.pi * pow(s, 0.85)), 0), 0.8) + 0.25
-            let x = abs(side) / w
-            guard x < 1.2 else { continue }
-            // 叶面两边翘起，中间一道主脉，斜着几道侧脉。
-            let veins = 0.5 + 0.5 * cos((t * length - abs(side) * 0.9) * 4.2)
-            var top = 0.78 * (1 - smooth(0.66, 1.18, x)) * (0.70 + 0.62 * x) * smooth(-0.03, 0.14, t) * (1 - smooth(0.90, 1.04, t))
-            top -= 0.24 * exp(-side * side / 0.035) + 0.07 * pow(veins, 6) * (1 - x)
-            h = max(h, top)
-        }
-        for bud in buds {
-            let d = simd_distance(p, [bud.x, bud.y]) / bud.z
-            if d < 1 { h = max(h, 0.95 * bud.z * (1 - d * d).squareRoot()) }
-        }
-        for flower in flowers {
-            let q = p - flower.at, r = simd_length(q) / flower.size
-            guard r < 1.1 else { continue }
-            let a = atan2(q.y, q.x) - flower.turn, petal = abs(cos(2 * a))
-            let edge = 0.50 + 0.50 * pow(petal, 0.55), s = r / edge
-            // 花瓣往上兜，瓣与瓣之间有一道沟，正中一簇花蕊。
-            let cup = 0.55 + 0.75 * s * s
-            var top = (1 - smooth(0.70, 1.06, s)) * cup * (0.55 + 0.45 * smooth(0, 0.45, petal)) + 0.18
-            top -= 0.10 * exp(-pow(a - (a / (.pi / 2)).rounded() * (.pi / 2), 2) * 90) * smooth(0.2, 0.5, r)
-            top = max(top, 1.05 * max(1 - r * r / 0.040, 0).squareRoot())
-            h = max(h, top * flower.lift * (1 - smooth(0.90, 1.10, s)))
-        }
-        return h
     }
 
     // MARK: 展开
@@ -244,10 +199,10 @@ public struct ChopSolid: Sendable {
                 Chart(columns: 200, rows: isDressed ? 170 : 56, width: 1792, height: 640, point: { u, v in wall(front - arc / 2 + (1 - u) * (around - front), v) }),
             ]
             let flat = SIMD2(h.x - r, h.y - r)
-            if form == .blossom {
-                list.append(Chart(columns: 190, rows: 320, width: 704, height: 1216) { u, v in
+            if case .blossom = form {
+                list.append(Chart(columns: 250, rows: 430, width: 832, height: 1440) { u, v in
                     let p = SIMD2((u * 2 - 1) * flat.x, (1 - v * 2) * flat.y)
-                    return [p.x, solid.body + Self.spray(p), p.y]
+                    return [p.x, solid.body + solid.spray.height(p), p.y]
                 })
             } else if form == .plain || form == .casket {
                 list.append(Chart(columns: 40, rows: 40, width: 512, height: 512) { u, v in [(u * 2 - 1) * flat.x, solid.body, (1 - v * 2) * flat.y] })
@@ -284,7 +239,7 @@ public struct ChopSolid: Sendable {
         case .boulder:
             // 接缝放在背后。
             return [Chart(columns: 240, rows: 130, width: 2048, height: 1024, point: { u, v in
-                ChopBoulder.point(angle: -.pi / 2 - u * 2 * .pi, t: 1 - (1 - v) * (1 - v) * (1 - v * 0.2)) * 1000
+                solid.boulder.point(angle: -.pi / 2 - u * 2 * .pi, t: 1 - (1 - v) * (1 - v) * (1 - v * 0.2)) * 1000
             }, isFront: true, isSculpted: true)]
         }
     }

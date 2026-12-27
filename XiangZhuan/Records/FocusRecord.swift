@@ -111,7 +111,7 @@ extension RecordStore {
     func fake(days: Int) {
         let calendar = Calendar.current, molds = Catalog.items(in: .mold)
         for back in (1...days).reversed() {
-            let day = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: .now))!
+            let day = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: ChopClock.now))!
             var loadout = Loadout()
             loadout.equip(molds[back % 8])
             for hour in back % 3 == 0 ? [6, 21] : [21] {

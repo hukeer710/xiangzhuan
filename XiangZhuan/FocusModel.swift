@@ -76,10 +76,17 @@ final class FocusModel {
     private(set) var hasUnseenChops = false
 
     /// 进度跟着日子走，过了一天要重算。打开专注记录时叫一次。
-    func reviewChops() {
-        chopTally = records.reviewChops().tally
+    func reviewChops() { note(records.reviewChops()) }
+
+    private func note(_ review: ChopBook.Review) {
+        chopTally = review.tally
         hasUnseenChops = records.hasUnseenChops()
+        lookUpFestival()
     }
+
+    /// 正在过的节日，或者下一个。这一次的印已经得到了就看再下一个。
+    private(set) var festival: ChopIssue?
+    private func lookUpFestival() { festival = ChopBook.festivalIssue(at: ChopClock.now, earned: records.earnedIssues()) }
 
     func markChopsSeen() {
         records.markChopsSeen()
@@ -218,7 +225,10 @@ final class FocusModel {
                 update { locked ? $0.didLock(at: now) : $0.didLeave(at: now) }
             },
             didLock: { [weak self] now in self?.update { $0.didLock(at: now, signalDelay: LifecycleMonitor.lockSignalDelay) } },
-            didBecomeActive: { [weak self] now in self?.update { $0.didReturn(at: now) } }
+            didBecomeActive: { [weak self] now in
+                self?.update { $0.didReturn(at: now) }
+                self?.lookUpFestival()
+            }
         ))
     }
 
@@ -502,9 +512,8 @@ final class FocusModel {
                 newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map { $0.category == .mold ? "\($0.name)篆" : $0.name }
                 if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
                 let review = records.reviewChops()
-                chopTally = review.tally
+                note(review)
                 newChops = review.fresh
-                hasUnseenChops = records.hasUnseenChops()
             }
             resetEffects()
 

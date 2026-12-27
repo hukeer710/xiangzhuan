@@ -5,6 +5,8 @@ import UIKit
 extension Color {
     /// 印泥的朱红。
     static let cinnabar = Color(red: 0.72, green: 0.22, blue: 0.16)
+    /// 写在深色底上的小字用的红，比印泥亮一些才看得清。
+    static let cinnabarText = Color(red: 0.93, green: 0.46, blue: 0.36)
     /// 宣纸。
     static let xuan = Color(red: 0.90, green: 0.86, blue: 0.78)
 }
@@ -70,6 +72,20 @@ struct ChopPrint: View {
 enum ChopText {
     static func day(_ date: Date) -> String { date.formatted(.dateTime.year().month().day()) }
 
+    /// 哪天开始、还剩几天。
+    static func window(_ issue: ChopIssue, now: Date = ChopClock.now) -> String {
+        let monthDay = Date.FormatStyle.dateTime.month().day()
+        if now < issue.window.start { return "\(issue.window.start.formatted(monthDay))开始" }
+        guard issue.isOpen(at: now) else { return "\(issue.occasion) 年" }
+        let left = issue.daysLeft(at: now)
+        return left == 1 ? "最后一天" : "还有 \(left) 天"
+    }
+
+    /// 升到这一档叫什么：常设的每档有自己的名字，月令印三档同名，说印材。
+    static func rank(_ chop: Chop, _ level: Int) -> String {
+        chop.category == .monthly ? ChopGrade(rawValue: level)?.name ?? "" : chop.levels[level].name
+    }
+
     /// "23 / 100 炉"。只要做到一次的没有进度可写。
     static func progress(_ chop: Chop, _ level: Int, _ tally: [String: Int]) -> (done: Int, goal: Int, text: String)? {
         let goal = chop.levels[level].goal
@@ -79,15 +95,41 @@ enum ChopText {
     }
 }
 
+/// 印谱里的一格：常设的一枚，或者有日子的印章某一年的那一枚。
+struct ChopSlot: Hashable, Identifiable {
+    var chop: Chop
+    /// 哪一年的。常设的是 nil。
+    var occasion: String?
+    var id: String { occasion.map { "\(chop.id)/\($0)" } ?? chop.id }
+
+    init(_ chop: Chop, occasion: String? = nil) { (self.chop, self.occasion) = (chop, occasion) }
+    init(_ issue: ChopIssue) { (chop, occasion) = (issue.chop, issue.occasion) }
+
+    var issue: ChopIssue? { occasion.flatMap { ChopBook.issue(chop, occasion: $0) } }
+
+    /// 眼前这一枚：这个月的月令印；正在过的节日，或者下一个还没得到的。
+    static func current(_ category: ChopCategory, earned: Set<String>) -> ChopSlot? {
+        switch category {
+        case .monthly: ChopSlot(ChopBook.monthIssue(at: ChopClock.now))
+        case .festival: ChopBook.festivalIssue(at: ChopClock.now, earned: earned).map(ChopSlot.init)
+        default: nil
+        }
+    }
+}
+
 /// 同一枚印章得到过的记录，按得到的先后。
 struct ChopHistory {
-    var chop: Chop
+    var slot: ChopSlot
+    var chop: Chop { slot.chop }
     var earned: [EarnedChop]
 
-    init(_ chop: Chop, _ records: [ChopRecord]) {
-        self.chop = chop
-        earned = records.map(\.earned).filter { $0.chopID == chop.id }.sorted { ($0.date, $0.level) < ($1.date, $1.level) }
+    init(_ slot: ChopSlot, _ records: [ChopRecord]) {
+        self.slot = slot
+        earned = records.map(\.earned).filter { $0.issueID == slot.id }.sorted { ($0.date, $0.level) < ($1.date, $1.level) }
     }
+
+    /// 进度还数不数：过了日子的不会再动。
+    var isLive: Bool { slot.issue?.isOpen(at: ChopClock.now) ?? true }
 
     /// 现在是第几档。
     var level: Int? { earned.map(\.level).max() }

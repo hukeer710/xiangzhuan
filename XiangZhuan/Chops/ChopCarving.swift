@@ -49,8 +49,8 @@ enum ChopCarving {
         case .round: .round
         case .gourd: .gourd
         case .beast: .beast
-        case .blossom: .blossom
-        case .boulder: .boulder
+        case let .blossom(month): .blossom(month: month)
+        case let .boulder(piece): .boulder(piece)
         case .casket: .casket
         }
         return ChopSolid(shape, half: half)
@@ -95,7 +95,11 @@ enum ChopCarving {
             if form == .gourd {
                 // 上下两个圆里各一个字，下面的大一些。
                 cell = i == 0 ? CGRect(x: -5.0, y: -14.2, width: 10, height: 10.2) : CGRect(x: -7.0, y: -0.6, width: 14, height: 13.4)
-            } else if form == .blossom {
+            } else if face.motif != nil {
+                // 右边一个字占满，左边的字短一些，下面留给小图案。
+                let gap: CGFloat = 1.3, w = (Self.motifArea.width - gap) / 2, x = i == 0 ? Self.motifArea.maxX - w : Self.motifArea.minX
+                cell = CGRect(x: x, y: Self.motifArea.minY, width: w, height: Self.motifArea.height - (i == 0 ? 0 : ChopMotif.size.height + gap))
+            } else if case .blossom = form {
                 let h = (area.height - gap * (n - 1)) / n
                 cell = CGRect(x: area.minX, y: area.minY + CGFloat(i) * (h + gap), width: area.width, height: h)
             } else {
@@ -116,9 +120,17 @@ enum ChopCarving {
                 add(stroke.map { CGPoint(x: inside.minX + CGFloat($0.x) * inside.width, y: inside.minY + CGFloat($0.y) * inside.height) }, corner: width * 0.55, to: line)
             }
         }
-        let fat = line.copy(strokingWithWidth: width, lineCap: .square, lineJoin: .round, miterLimit: 2).normalized(using: .winding)
+        var fat = line.copy(strokingWithWidth: width, lineCap: .square, lineJoin: .round, miterLimit: 2).normalized(using: .winding)
+        if let motif = face.motif {
+            let size = ChopMotif.size, area = Self.motifArea
+            var place = CGAffineTransform(translationX: area.minX + size.width / 2, y: area.maxY - size.height / 2)
+            if let drawn = motif.path.copy(using: &place) { fat = fat.union(drawn, using: .winding) }
+        }
         return worn(fat, by: min(face.isRed ? 0.10 : 0.15, width * 0.09), seed: 11 + ChopLump.seed(face.text))
     }
+
+    /// 随形章上刻字和图案的地方。
+    private static let motifArea = CGRect(x: -11.3, y: -9.1, width: 22.6, height: 18.2)
 
     /// 一笔，转角略圆。
     private static func add(_ points: [CGPoint], corner: CGFloat, to path: CGMutablePath) {

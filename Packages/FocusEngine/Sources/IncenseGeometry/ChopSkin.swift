@@ -171,13 +171,13 @@ extension ChopSkin {
     }
 
     private struct Tones {
-        let ground = rgb(0xB5A78E), groundDark = rgb(0x6F665A), groundClear = rgb(0xD3C4A4), blood = rgb(0xA81A12), bloodDeep = rgb(0x6E0D0B), crust = rgb(0x6E4E2E)
+        let ground = rgb(0xB5A78E), groundDark = rgb(0x6F665A), groundClear = rgb(0xD3C4A4), groundPale = rgb(0xD8CFC2), groundInk = rgb(0x4A4340), groundWarm = rgb(0xC79A54), blood = rgb(0xA81A12), bloodDeep = rgb(0x6E0D0B), crust = rgb(0x6E4E2E)
         let brown = rgb(0x9A7244), brownDeep = rgb(0x5A4028), bare = rgb(0xDDB475), verdigris = rgb(0x486B58), verdigrisPale = rgb(0x7E9C84)
         let jade = rgb(0xC3D2B4), jadeLight = rgb(0xE8EDDD), jadeDeep = rgb(0x8FB08A), stain = rgb(0x8A5426)
         /// 冻石：底色、通透处、深处、夹杂的颜色、填边款的颜色。
         let frozen: [ChopSkin: (base: SIMD3<Float>, light: SIMD3<Float>, deep: SIMD3<Float>, warm: SIMD3<Float>, fill: SIMD3<Float>)] = [
             .qingtian: (rgb(0xB2B78E), rgb(0xCDD0A8), rgb(0x8D9468), rgb(0xBFA56C), rgb(0x24543F)),
-            .furong: (rgb(0xE3C08A), rgb(0xF1DDB4), rgb(0xD09A5E), rgb(0xCF7F62), rgb(0x6E3216)),
+            .furong: (rgb(0xE3C08A), rgb(0xF6EAD2), rgb(0xBE7C46), rgb(0xCB6F58), rgb(0x6E3216)),
             .jiangyou: (rgb(0x9A6233), rgb(0xC98F4E), rgb(0x5E3218), rgb(0x7A3A1C), rgb(0xFFF6DC)),
             .baifurong: (rgb(0xE2DACB), rgb(0xF2ECDF), rgb(0xC9B7A2), rgb(0xDDB0A0), rgb(0x8E2A1C)),
             .zitan: (rgb(0x77505A), rgb(0xA07B80), rgb(0x472C38), rgb(0x93665A), rgb(0xE4D2B4)),
@@ -239,17 +239,23 @@ extension ChopSkin {
         case .brocade:
             spot = brocade(p, grain: grain)
         case .jixue:
-            var c = mix(t.ground, t.groundDark, s(-0.05, 0.45, cloud + 0.3 * mist))
-            c = mix(c, t.groundClear, s(0.05, 0.5, -cloud + 0.4 * mist))
+            // 地子也有好几种：藕粉的、灰白的、乌的、黄的。
+            let toward = switch lump.lean { case .plain: t.ground; case .light: t.groundPale; case .deep: t.groundInk; case .warm: t.groundWarm }
+            let ground = mix(t.ground, toward, min(lump.leaning * 1.3, 1))
+            var c = mix(ground, lump.lean == .deep ? t.groundInk * 0.6 : ground * 0.55, s(-0.05, 0.45, cloud + 0.3 * mist))
+            c = mix(c, lump.lean == .deep ? t.groundDark : t.groundClear, s(0.05, 0.5, -cloud + 0.4 * mist) * 0.8)
             // 血：成片的，边上散成星星点点。
-            let field = Noise.solidFractal(q * SIMD3(0.125, 0.19, 0.125) + 21, octaves: 5, seed: 80) + 0.05 * lump.spread
+            // 刻边款的那一面挑干净的地方：血和石皮都绕开正中一条，字才读得出来。
+            let side = max(abs(p.x + 0.3) - 3.4, abs(p.y - 12.5) - 7.6)
+            let plain = p.z > 0 ? s(3.0, 0.2, side + 1.6 * mist + 0.8 * grain) : 0
+            let field = Noise.solidFractal(q * SIMD3(0.125, 0.19, 0.125) + 21, octaves: 5, seed: 80) + 0.09 * lump.spread - 0.45 * plain
             let body = s(0.085, 0.15, field), dust = s(-0.14, 0.14, field) * s(0.10, 0.30, Noise.solidFractal(r * 1.9, octaves: 3, seed: 85))
             let blood = max(body, dust * 0.9)
             c = mix(c, mix(t.blood, t.bloodDeep, s(-0.2, 0.4, mist + 0.4 * grain)), blood)
             let crack = Self.seam(p, r, lump.cracks, bend: 4.5, seed: 66), split = exp(-crack.x * crack.x / 0.0030) * crack.y
             c = mix(c, t.groundDark * 0.4, split * 0.6)
             // 石皮：背上一块没磨掉的粗皮。
-            let skin = s(0.10, 0.26, Noise.solidFractal(r * 0.12 + 5, octaves: 4, seed: 90) + (p.y - 25) * 0.030 - p.z * 0.012)
+            let skin = s(0.10, 0.26, Noise.solidFractal(r * 0.12 + 5, octaves: 4, seed: 90) + (p.y - 25) * 0.030 - p.z * 0.012 - 0.4 * plain)
             let rough = Noise.solidFractal(r * 1.1, octaves: 4, seed: 95)
             c = mix(c, t.crust * (0.85 + 0.9 * rough), skin * 0.92)
             c *= 1 + 0.09 * grain
@@ -304,7 +310,8 @@ extension ChopSkin {
             switch self {
             // 石头颜色浅，刻完填一层颜料才看得清。
             case .qingtian, .furong, .jixue, .jiangyou, .baifurong, .zitan, .niujiao, .brocade:
-                let fill = t.frozen[self]?.fill ?? t.ink
+                // 鸡血石浅地填墨，黑地填金。
+                let fill = t.frozen[self]?.fill ?? (lump.lean == .deep ? t.gold : t.ink)
                 spot.color = mix(spot.color, fill * (0.95 + 0.5 * grain), floor * 0.92)
                 spot.rough += 0.35 * floor
             // 铜上错金，玉上填金。

@@ -3,6 +3,11 @@ import Foundation
 /// 印章的类别。每一类用一种外形，不看字也能分清。
 public enum ChopCategory: String, CaseIterable, Codable, Sendable {
     case craft, constancy, hours, pairing, milestone
+    /// 每个月一枚、每个节日一枚，第二年出新的。
+    case monthly, festival
+
+    /// 有日子的：过了就不再有。
+    public var isDated: Bool { self == .monthly || self == .festival }
 
     public var title: String {
         switch self {
@@ -11,6 +16,8 @@ public enum ChopCategory: String, CaseIterable, Codable, Sendable {
         case .hours: "时辰"
         case .pairing: "搭配"
         case .milestone: "里程"
+        case .monthly: "月令"
+        case .festival: "节令"
         }
     }
 }
@@ -61,7 +68,7 @@ public struct EarnedChop: Hashable, Identifiable, Sendable {
     public var chopID: String
     /// 第几档，从 0 开始。
     public var level: Int
-    /// 分辨同一枚印章的不同次：每月一次的是月份，每年一次的是年份。
+    /// 分辨同一枚印章的不同次：每月一次的是月份，每年一次的是年份。元旦算新的一年。
     public var occasion: String
     /// 做到的那一刻，也就是那炉香烧完的时候。
     public var date: Date
@@ -81,6 +88,8 @@ public struct EarnedChop: Hashable, Identifiable, Sendable {
     /// 同一个 id 只会得到一次。
     public var id: String { occasion.isEmpty ? "\(chopID)/\(level)" : "\(chopID)/\(level)/\(occasion)" }
     public var chop: Chop? { ChopBook.chop(id: chopID) }
+    /// 算作哪一枚。常设的升级、再得都是同一枚；有日子的每年是新的一枚，和 `ChopIssue.id` 对得上。
+    public var issueID: String { chop?.category.isDated == true ? "\(chopID)/\(occasion)" : chopID }
 }
 
 /// 一炉香，连同判定印章要看的东西。
@@ -99,8 +108,9 @@ public struct Burn: Sendable {
     }
 }
 
-/// 全部常设印章，和判定的规则。
+/// 全部印章，和判定的规则。
 public enum ChopBook {
+    /// 常设的 15 枚。
     public static let all: [Chop] = [
         .init("first", .craft, [("初香", "亲手打的第一炉烧完", 1)]),
         .init("six", .craft, [("六合", "六种基础篆模各烧完一次", 6)], unit: "种"),
@@ -123,14 +133,21 @@ public enum ChopBook {
         .init("hours.1000", .milestone, [("千时", "专注满 1000 小时", 1000)], unit: "小时"),
     ]
 
-    public static func chop(id: String) -> Chop? { all.first { $0.id == id } }
-    public static func chops(in category: ChopCategory) -> [Chop] { all.filter { $0.category == category } }
+    private static let byID = Dictionary(uniqueKeysWithValues: (all + monthly + festivals).map { ($0.id, $0) })
+    public static func chop(id: String) -> Chop? { byID[id] }
+    public static func chops(in category: ChopCategory) -> [Chop] {
+        switch category {
+        case .monthly: monthly
+        case .festival: festivals
+        default: all.filter { $0.category == category }
+        }
+    }
 
     /// 把全部记录从头过一遍的结果。
     public struct Review: Sendable {
         /// 还没有保存过的，按得到的先后。
         public var fresh: [EarnedChop]
-        /// 每枚印章现在做到了多少。连续的只算还没断的，按月按年的只算这个月、今年。
+        /// 每枚印章现在做到了多少。连续的只算还没断的，按月按年的只算这个月、今年。节令印只有正在过的节日才有。
         public var tally: [String: Int]
 
         public init(fresh: [EarnedChop] = [], tally: [String: Int] = [:]) { (self.fresh, self.tally) = (fresh, tally) }
@@ -159,12 +176,15 @@ public enum ChopBook {
         var outDay: Date?
         var daysOfMonth: [String: Set<Date>] = [:], seasonsOfYear: [String: Set<Int>] = [:]
 
+        var dated = DatedCount(calendar)
+
         for burn in burns.sorted(by: { $0.result.endedAt < $1.result.endedAt }) {
             let end = burn.result.endedAt, today = day(end)
             guard burn.result.outcome == .completed else {
                 run = 0
                 clean = 0
                 outDay = today
+                dated.breakRun(at: end)
                 continue
             }
             /// 做到了 `count`，够得上的档都给。
@@ -219,6 +239,9 @@ public enum ChopBook {
             // 里程
             seconds += burn.result.plannedDuration
             for id in ["hours.100", "hours.300", "hours.1000"] { reach(id, hours(seconds)) }
+
+            // 月令、节令
+            for (id, count, occasion) in dated.add(burn) { reach(id, count, occasion) }
         }
 
         /// 昨天或今天做过，就还没断。
@@ -230,9 +253,9 @@ public enum ChopBook {
             "unbroken": isAlive(cleanDay) && outDay != day(now) ? clean : 0,
             "moon": daysOfMonth[month(now)]?.count ?? 0, "seasons": seasonsOfYear[year(now)]?.count ?? 0,
             "hours.100": whole, "hours.300": whole, "hours.1000": whole,
-        ])
+        ].merging(dated.tally(at: now)) { $1 })
     }
 
     /// 满了多少小时。先补半秒，免得差一点点少算一小时。
-    private static func hours(_ seconds: TimeInterval) -> Int { Int((seconds + 0.5) / 3600) }
+    static func hours(_ seconds: TimeInterval) -> Int { Int((seconds + 0.5) / 3600) }
 }
