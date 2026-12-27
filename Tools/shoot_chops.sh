@@ -9,11 +9,12 @@ ONLY="${2:-.}"
 IFS=, read -ra UDIDS <<< "$1"
 OUT="$PWD/XiangZhuan/Thumbnails"
 
-# 名字|参数。能升级的三枚各有三档；没得到的每类一张石料，搭配类是锦盒。
+# 名字|参数。能升级的三枚各有三档；没得到的是各自那一块石料，搭配类是锦盒。
 SHOTS=()
 for c in first six unbroken moon rekindle dawn seasons rain study hours.100 hours.300 hours.1000; do SHOTS+=("${c}_0|$c 0"); done
 for c in breath hands days; do for g in 0 1 2; do SHOTS+=("${c}_$g|$c $g"); done; done
-SHOTS+=("blank_plain|first blank" "blank_tile|days blank" "blank_round|dawn blank" "blank_casket|rain blank" "blank_beast|hours.100 blank")
+for c in first six breath hands days unbroken moon rekindle dawn seasons hours.100 hours.300 hours.1000; do SHOTS+=("blank_$c|$c blank"); done
+SHOTS+=("blank_casket|rain blank")
 
 cat > "${TMPDIR:-/tmp}/crop_chop.py" <<'PY'
 import sys

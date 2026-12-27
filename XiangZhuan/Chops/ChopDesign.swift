@@ -100,6 +100,8 @@ struct ChopExhibit: Equatable {
     enum State { case carved, blank }
 
     var id: String
+    /// 用哪一块石料，名字不同花纹就不同。同一枚每次打开都一样，再得几次也是同一块。
+    var lump: String
     var design: ChopDesign
     var grade: ChopGrade
     /// 还没得到的是一块没刻字的石料。
@@ -111,17 +113,18 @@ struct ChopExhibit: Equatable {
     init?(_ earned: EarnedChop) {
         guard let chop = earned.chop, let grade = ChopGrade(rawValue: earned.level) else { return nil }
         (id, design, self.grade, state, note) = (earned.id, ChopDesign(chop), grade, .carved, ChopInscription.note(earned))
+        lump = "\(chop.id)/\(earned.level)"
     }
 
-    /// 还没得到的：石料，或者合着的锦盒。
+    /// 还没得到的：以后就刻这一块的石料，或者合着的锦盒。
     init(blank chop: Chop) {
         var design = ChopDesign(chop)
         if chop.riddle != nil { (design.form, design.stone) = (.casket, .brocade) }
-        (id, self.design, grade, state, note) = ("blank/\(design.form)", design, .stone, .blank, [])
+        (id, lump, self.design, grade, state, note) = ("blank/\(chop.id)", "\(chop.id)/0", design, .stone, .blank, [])
     }
 
     init(id: String, design: ChopDesign, grade: ChopGrade, note: [String]) {
-        (self.id, self.design, self.grade, self.note, state) = (id, design, grade, note, .carved)
+        (self.id, lump, self.design, self.grade, self.note, state) = (id, "\(id)/\(grade.rawValue)", design, grade, note, .carved)
     }
 }
 

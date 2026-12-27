@@ -58,15 +58,15 @@ enum ChopCarving {
 
     /// 沾得到印泥的部分，也就是没刻掉的部分。
     static func inked(_ form: ChopForm, _ face: ChopDesign.Face) -> CGPath {
-        // 印面的边用久了会磕碰，印身还是直的。
-        let outer = worn(outline(form), by: 0.12, seed: 3), text = glyphs(form, face)
+        // 印面的边用久了会磕碰，印身还是直的。每一枚磕碰的地方不一样。
+        let chips = 3 + ChopLump.seed(face.text), outer = worn(outline(form), by: 0.12, seed: chips), text = glyphs(form, face)
         guard face.isRed else { return outer.subtracting(text, using: .winding) }
         // 朱文：留一道边框，字和边框之间空开。
         let s = size(form), wall: CGFloat = 1.25
         if form == .gourd {
             // 腰是凹进去的，整个缩小的话边框会粗细不匀，所以沿着轮廓描。
             let band = outline(form).copy(strokingWithWidth: wall * 2, lineCap: .round, lineJoin: .round, miterLimit: 2)
-            return outer.intersection(worn(band, by: 0.12, seed: 3), using: .winding).union(text, using: .winding)
+            return outer.intersection(worn(band, by: 0.12, seed: chips), using: .winding).union(text, using: .winding)
         }
         var inset = CGAffineTransform(scaleX: 1 - 2 * wall / s.width, y: 1 - 2 * wall / s.height)
         let inner = outer.copy(using: &inset) ?? outer
@@ -117,7 +117,7 @@ enum ChopCarving {
             }
         }
         let fat = line.copy(strokingWithWidth: width, lineCap: .square, lineJoin: .round, miterLimit: 2).normalized(using: .winding)
-        return worn(fat, by: min(face.isRed ? 0.10 : 0.15, width * 0.09), seed: 11)
+        return worn(fat, by: min(face.isRed ? 0.10 : 0.15, width * 0.09), seed: 11 + ChopLump.seed(face.text))
     }
 
     /// 一笔，转角略圆。
@@ -186,14 +186,14 @@ enum ChopCarving {
             context.setLineWidth(0.55)
             context.strokePath()
         }
-        let unit = Float(side) / Float(pixels)
+        let unit = Float(side) / Float(pixels), seed = ChopLump.seed(face.text)
         return mask(width: pixels, height: pixels) { context in
             place(context)
             context.fillPath()
         } shade: { x, y in
             // 毫米。
             let p = SIMD3(Float(x), Float(y), 0) * unit
-            let press = Noise.solidFractal(p * 0.16 + 5, octaves: 3, seed: 5), fiber = Noise.solidFractal(p * SIMD3(1.3, 2.4, 1), octaves: 3, seed: 9)
+            let press = Noise.solidFractal(p * 0.16 + 5, octaves: 3, seed: 5 + seed), fiber = Noise.solidFractal(p * SIMD3(1.3, 2.4, 1), octaves: 3, seed: 9 + seed)
             let edge = Float(rim?[y * pixels + x] ?? 0) / 255
             // 压得轻的地方，纸的纤维会露出来。
             let bare = simd_smoothstep(0.16, 0.44, fiber * 0.85 + press * 0.55 - edge * 0.22)

@@ -37,9 +37,12 @@ public struct ChopNote: Sendable {
 
 extension ChopSolid {
     /// 给每一块表面算出网格和贴图。
-    /// - Parameter detail: 贴图边长的倍数，小图可以少算一些。
-    public func surfaces(_ skin: ChopSkin, note: ChopNote?, detail: Float = 1) -> [ChopSurface] {
-        charts().map { surface($0, skin, note: $0.isFront ? note : nil, detail: detail) }
+    /// - Parameters:
+    ///   - lump: 用哪一块料，决定花纹。
+    ///   - isUsed: 盖过印的，底边沾着印泥。
+    ///   - detail: 贴图边长的倍数，小图可以少算一些。
+    public func surfaces(_ skin: ChopSkin, lump: ChopLump, note: ChopNote?, isUsed: Bool = true, detail: Float = 1) -> [ChopSurface] {
+        charts().map { surface($0, skin, lump, note: $0.isFront ? note : nil, isUsed: isUsed, detail: detail) }
     }
 
     /// 直接从展开的公式量出朝向。随形石的距离公式只是大概，不能拿来算法线。
@@ -49,7 +52,7 @@ extension ChopSolid {
         return simd_normalize(n)
     }
 
-    private func surface(_ chart: Chart, _ skin: ChopSkin, note: ChopNote?, detail: Float) -> ChopSurface {
+    private func surface(_ chart: Chart, _ skin: ChopSkin, _ lump: ChopLump, note: ChopNote?, isUsed: Bool, detail: Float) -> ChopSurface {
         // 先算网格的顶点，光影也在顶点上算好，贴图里插值。
         let columns = chart.columns, rows = chart.rows, stride = columns + 1
         struct Corner { var p = SIMD3<Float>(), n = SIMD3<Float>(0, 1, 0), wear = SIMD3<Float>() }
@@ -105,7 +108,7 @@ extension ChopSolid {
                                             let c = corners[(j + 1) * stride + i], d = corners[(j + 1) * stride + i + 1]
                                             let p = (a.p * (1 - fx) + b.p * fx) * (1 - fy) + (c.p * (1 - fx) + d.p * fx) * fy
                                             let wear = (a.wear * (1 - fx) + b.wear * fx) * (1 - fy) + (c.wear * (1 - fx) + d.wear * fx) * fy
-                                            let spot = skin.shade(p, open: wear.x, bend: wear.y, thin: wear.z, cut: note?.depth(p) ?? 0)
+                                            let spot = skin.shade(p, lump, open: wear.x, bend: wear.y, thin: wear.z, cut: note?.depth(p) ?? 0, isUsed: isUsed)
                                             let k = y * w + x, q = k * 4
                                             places[k] = p
                                             relief[k] = spot.height
@@ -153,19 +156,19 @@ extension ChopSkin {
     }
 
     /// 石头是一层层裂开的：离几个略微起伏的斜面多近。用噪声的零线会绕成一个个圈，像地图。
+    /// - Parameters:
+    ///   - p: 印章里的位置；r: 大石头里的位置，起伏按它算。
     /// - Returns: x 是离最近的面多远（毫米），y 是那条裂在这里有多明显。
-    private static func seam(_ p: SIMD3<Float>, _ planes: [SIMD4<Float>], bend: Float, seed: Int) -> SIMD2<Float> {
+    private static func seam(_ p: SIMD3<Float>, _ r: SIMD3<Float>, _ planes: [SIMD4<Float>], bend: Float, seed: Int) -> SIMD2<Float> {
         var best = SIMD2<Float>(99, 0)
         for (i, plane) in planes.enumerated() {
-            let sway = Noise.solidFractal(p * 0.14 + Float(i) * 17, octaves: 4, seed: seed) * bend + Noise.solid(p * 1.3, seed: seed + 9) * 0.10
+            let sway = Noise.solidFractal(r * 0.14 + Float(i) * 17, octaves: 4, seed: seed) * bend + Noise.solid(r * 1.3, seed: seed + 9) * 0.10
             let d = abs(p.x * plane.x + p.y * plane.y + p.z * plane.z - plane.w + sway)
             guard d < best.x else { continue }
-            best = [d, ChopSolid.smooth(-0.15, 0.45, Noise.solid(p * 0.10 + Float(i) * 7, seed: seed + 5))]
+            best = [d, ChopSolid.smooth(-0.15, 0.45, Noise.solid(r * 0.10 + Float(i) * 7, seed: seed + 5))]
         }
         return best
     }
-    private static let cracks: [SIMD4<Float>] = [[0.66, 0.61, 0.44, 12.5], [-0.52, 0.80, 0.30, 5.0]]
-    private static let veins: [SIMD4<Float>] = [[0.40, 0.86, -0.30, 9.0], [0.36, 0.88, -0.32, 11.4], [-0.75, 0.40, 0.52, 9.5], [0.45, 0.82, -0.36, 20.5]]
 
     private struct Tones {
         let ground = rgb(0xB5A78E), groundDark = rgb(0x6F665A), groundClear = rgb(0xD3C4A4), blood = rgb(0xA81A12), bloodDeep = rgb(0x6E0D0B), crust = rgb(0x6E4E2E)
@@ -189,44 +192,48 @@ extension ChopSkin {
 
     /// 表面上一点的样子。
     /// - Parameters:
-    ///   - p: 位置，毫米。
+    ///   - p: 位置，毫米；lump: 用哪一块料。
     ///   - open: 四周有多敞亮；bend: 正是棱、负是凹；thin: 薄得透光的程度。
-    ///   - cut: 刻边款时刀挖掉了多少。
-    func shade(_ p: SIMD3<Float>, open: Float, bend: Float, thin: Float, cut: Float) -> Spot {
+    ///   - cut: 刻边款时刀挖掉了多少；isUsed: 盖过印没有。
+    func shade(_ p: SIMD3<Float>, _ lump: ChopLump, open: Float, bend: Float, thin: Float, cut: Float, isUsed: Bool) -> Spot {
         @inline(__always) func s(_ a: Float, _ b: Float, _ x: Float) -> Float { ChopSolid.smooth(a, b, x) }
         @inline(__always) func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> { a + (b - a) * t }
         let t = Self.tones
+        // 花纹按大石头里的位置算；和印章的上下有关的（印泥、石皮）才用 p。
+        let r = lump.turn * p + lump.shift
         // 先把位置揉一揉，纹理才会像流动过。
-        let warp = SIMD3(Noise.solid(p * 0.11, seed: 1), Noise.solid(p * 0.11, seed: 2), Noise.solid(p * 0.11, seed: 3))
-        let q = p + warp * 5
-        let cloud = Noise.solidFractal(q * 0.10, octaves: 4, seed: 10), mist = Noise.solidFractal(q * 0.27, octaves: 4, seed: 20)
-        let grain = Noise.solidFractal(p * 3.1, octaves: 3, seed: 30)
+        let warp = SIMD3(Noise.solid(r * 0.11, seed: 1), Noise.solid(r * 0.11, seed: 2), Noise.solid(r * 0.11, seed: 3))
+        let q = lump.stretched(r + warp * 5) * lump.scale
+        let cloud = Noise.solidFractal(q * 0.10, octaves: 4, seed: 10) + lump.clear, mist = Noise.solidFractal(q * 0.27, octaves: 4, seed: 20)
+        let grain = Noise.solidFractal(r * 3.1, octaves: 3, seed: 30)
         let ridge = s(0.25, 0.85, bend + 0.22 * mist), hollow = max(s(0.15, 0.75, -bend), s(0.80, 0.35, open))
         // 用久了的细划痕：几个方向，断断续续。
-        let turned = SIMD3(p.x * 0.80 + p.y * 0.60, p.y * 0.80 - p.x * 0.60, p.z)
-        let hair = 0.6 * s(0.80, 0.97, Noise.solid(turned * SIMD3(0.35, 13, 13), seed: 40)) + s(0.84, 0.98, Noise.solid(SIMD3(p.x * 11, p.y * 0.4, p.z * 11) + warp, seed: 41))
+        let turned = SIMD3(r.x * 0.80 + r.y * 0.60, r.y * 0.80 - r.x * 0.60, r.z)
+        let hair = 0.6 * s(0.80, 0.97, Noise.solid(turned * SIMD3(0.35, 13, 13), seed: 40)) + s(0.84, 0.98, Noise.solid(SIMD3(r.x * 11, r.y * 0.4, r.z * 11) + warp, seed: 41))
         // 沾过印泥的底边，洗不干净。
-        let inked = s(0.30, -0.45, p.y - 0.22 - 2.0 * mist - 0.9 * grain) * (0.75 + 0.5 * grain)
+        let inked = !isUsed ? 0 : s(0.30, -0.45, p.y - 0.22 - 2.0 * mist - 0.9 * grain) * (0.75 + 0.5 * grain)
 
         var spot: Spot
         switch self {
         case .qingtian, .furong, .jiangyou, .baifurong, .zitan, .niujiao:
-            let (base, light, deep, warm, _) = t.frozen[self]!, isQing = self != .furong
+            let (own, light, deep, warm, _) = t.frozen[self]!, isQing = self != .furong
+            let toward = switch lump.lean { case .plain: own; case .light: light; case .deep: deep; case .warm: warm }
+            let base = mix(own, toward, lump.leaning)
             // 冻：一团团通透的地方，颜色浅而润。
             let clear = s(-0.10, 0.42, cloud + 0.35 * mist)
-            var c = mix(base, light, clear)
-            c = mix(c, deep, s(0.05, 0.60, -cloud + 0.40 * mist) * 0.6)
-            c = mix(c, warm, s(0.12, 0.55, Noise.solidFractal(q * 0.16 + 40, octaves: 3, seed: 50)) * (isQing ? 0.5 : 0.65))
+            var c = mix(base, light, clear * (lump.lean == .deep || lump.lean == .warm ? 0.6 : 1))
+            c = mix(c, deep, s(0.05, 0.60, -cloud + 0.40 * mist) * (lump.lean == .light ? 0.45 : 0.75))
+            c = mix(c, warm, s(0.12, 0.55, Noise.solidFractal(q * 0.16 + 40, octaves: 3, seed: 50) + lump.warm) * (lump.lean == .warm ? 0.8 : isQing ? 0.5 : 0.65))
             // 石筋：时粗时细，若隐若现。
-            let vein = Self.seam(p, Self.veins, bend: 7, seed: 60), width = 0.16 + 0.5 * max(cloud + 0.2, 0)
+            let vein = Self.seam(p, r, lump.veins, bend: 7, seed: 60), width = 0.16 + 0.5 * max(cloud + 0.2, 0)
             c = mix(c, light * 1.12, exp(-vein.x * vein.x / (width * width)) * vein.y * 0.5)
             // 格：石头里的细裂，颜色深。
-            let crack = Self.seam(p, Self.cracks, bend: 3.5, seed: 66), split = exp(-crack.x * crack.x / 0.0030) * crack.y
+            let crack = Self.seam(p, r, lump.cracks, bend: 3.5, seed: 66), split = exp(-crack.x * crack.x / 0.0030) * crack.y
             c = mix(c, deep * 0.45, split * 0.65)
             // 砂点。
-            let fleck = s(0.66, 0.84, Noise.solid(p * 2.3, seed: 70)) * s(0.05, 0.5, Noise.solid(p * 0.33, seed: 71))
-            c = mix(c, isQing ? deep * 0.5 : warm * 0.6, fleck * 0.75)
-            c *= 1 + 0.10 * grain
+            let fleck = s(0.66, 0.84, Noise.solid(r * 2.3, seed: 70)) * s(0.05, 0.5, Noise.solid(r * 0.33, seed: 71))
+            c = mix(c, isQing ? deep * 0.5 : warm * 0.6, min(fleck * lump.flecks, 1) * 0.75)
+            c *= lump.tint * (1 + 0.10 * grain)
             spot = Spot(color: c, rough: 0.33 + 0.10 * grain - 0.06 * clear + 0.10 * split, height: -0.030 * split + 0.010 * mist - 0.012 * fleck)
             spot.glow = c * c * (0.10 + 0.55 * thin) * (0.6 + 0.6 * clear)
         case .brocade:
@@ -235,40 +242,40 @@ extension ChopSkin {
             var c = mix(t.ground, t.groundDark, s(-0.05, 0.45, cloud + 0.3 * mist))
             c = mix(c, t.groundClear, s(0.05, 0.5, -cloud + 0.4 * mist))
             // 血：成片的，边上散成星星点点。
-            let field = Noise.solidFractal(q * SIMD3(0.125, 0.19, 0.125) + 21, octaves: 5, seed: 80)
-            let body = s(0.085, 0.15, field), dust = s(-0.14, 0.14, field) * s(0.10, 0.30, Noise.solidFractal(p * 1.9, octaves: 3, seed: 85))
+            let field = Noise.solidFractal(q * SIMD3(0.125, 0.19, 0.125) + 21, octaves: 5, seed: 80) + 0.05 * lump.spread
+            let body = s(0.085, 0.15, field), dust = s(-0.14, 0.14, field) * s(0.10, 0.30, Noise.solidFractal(r * 1.9, octaves: 3, seed: 85))
             let blood = max(body, dust * 0.9)
             c = mix(c, mix(t.blood, t.bloodDeep, s(-0.2, 0.4, mist + 0.4 * grain)), blood)
-            let crack = Self.seam(p, Self.cracks, bend: 4.5, seed: 66), split = exp(-crack.x * crack.x / 0.0030) * crack.y
+            let crack = Self.seam(p, r, lump.cracks, bend: 4.5, seed: 66), split = exp(-crack.x * crack.x / 0.0030) * crack.y
             c = mix(c, t.groundDark * 0.4, split * 0.6)
             // 石皮：背上一块没磨掉的粗皮。
-            let skin = s(0.10, 0.26, Noise.solidFractal(p * 0.12 + 5, octaves: 4, seed: 90) + (p.y - 25) * 0.030 - p.z * 0.012)
-            let rough = Noise.solidFractal(p * 1.1, octaves: 4, seed: 95)
+            let skin = s(0.10, 0.26, Noise.solidFractal(r * 0.12 + 5, octaves: 4, seed: 90) + (p.y - 25) * 0.030 - p.z * 0.012)
+            let rough = Noise.solidFractal(r * 1.1, octaves: 4, seed: 95)
             c = mix(c, t.crust * (0.85 + 0.9 * rough), skin * 0.92)
             c *= 1 + 0.09 * grain
             spot = Spot(color: c, rough: 0.30 + 0.09 * grain + 0.45 * skin, height: -0.03 * split + skin * (0.30 * rough + 0.10) + 0.012 * mist)
             spot.glow = c * c * (0.10 + 0.40 * thin) * (1 - skin)
         case .bronze:
             // 皮色从棕到黑，棱上磨出亮铜，凹处生绿锈。
-            var c = mix(t.brown, t.brownDeep, s(-0.25, 0.45, cloud + 0.6 * mist))
+            var c = mix(lump.lean == .deep ? mix(t.brown, t.brownDeep, 0.55) : lump.lean == .light ? mix(t.brown, t.bare, 0.25) : t.brown, t.brownDeep, s(-0.25, 0.45, cloud + 0.6 * mist))
             let rubbed = min(s(0.30, 0.95, bend * 0.95 + 0.30 * mist + 0.25 * grain + 0.12) + 0.20 * s(0.1, 0.5, cloud), 1)
             c = mix(c, t.bare, rubbed)
-            let rust = s(0.10, 0.42, Noise.solidFractal(q * 0.22 + 33, octaves: 5, seed: 100) + 0.42 * hollow - 0.30 * ridge - 0.16) * (1 - rubbed * 0.8)
+            let rust = s(0.10, 0.42, Noise.solidFractal(q * 0.22 + 33, octaves: 5, seed: 100) + 0.42 * hollow - 0.30 * ridge - 0.16 + 0.09 * lump.spread) * (1 - rubbed * 0.8)
             c = mix(c, mix(t.verdigris, t.verdigrisPale, s(-0.2, 0.4, grain)), rust * 0.85)
-            let pit = s(0.60, 0.88, Noise.solid(p * 1.5, seed: 110)) * s(-0.1, 0.4, mist)
+            let pit = s(0.60, 0.88, Noise.solid(r * 1.5, seed: 110)) * s(-0.1, 0.4, mist)
             c = mix(c, t.brownDeep * 0.5, pit * 0.7)
             spot = Spot(color: c, rough: 0.40 + 0.12 * grain + 0.10 * mist - 0.13 * rubbed + 0.40 * rust, metal: 1 - 0.92 * rust, height: 0.035 * mist + 0.012 * grain - 0.09 * pit + 0.05 * rust * (1 + grain))
         case .jade:
-            var c = mix(t.jade, t.jadeLight, s(-0.15, 0.40, cloud + 0.3 * mist))
+            var c = mix(lump.lean == .deep || lump.lean == .warm ? mix(t.jade, t.jadeDeep, 0.6) : t.jade, t.jadeLight, s(-0.15, 0.40, cloud + 0.3 * mist))
             c = mix(c, t.jadeDeep, s(0.10, 0.55, -cloud + 0.35 * mist) * 0.7)
             // 玉里的棉絮。
             let fluff = s(0.10, 0.45, Noise.solidFractal(q * 0.55, octaves: 4, seed: 120)) * s(-0.1, 0.4, mist)
             c = mix(c, t.jadeLight * 1.1, fluff * 0.6)
             // 沁色：从一道裂里往两边洇开的褐色。
-            let crack = Self.seam(p, Self.cracks, bend: 5, seed: 130), near = exp(-crack.x * crack.x / 1.6), split = exp(-crack.x * crack.x / 0.0050)
-            let soak = crack.y
+            let crack = Self.seam(p, r, lump.cracks, bend: 5, seed: 130), near = exp(-crack.x * crack.x / 1.6), split = exp(-crack.x * crack.x / 0.0050)
+            let soak = crack.y * (0.65 + 0.35 * lump.spread)
             c = mix(c, t.stain, min(near * 0.55 + split * 0.4, 0.8) * soak)
-            c *= 1 + 0.03 * grain
+            c *= (0.5 + 0.5 * lump.tint) * (1 + 0.03 * grain)
             spot = Spot(color: c, rough: 0.20 + 0.05 * grain + 0.05 * mist, height: 0.010 * mist - 0.02 * split * soak)
             spot.glow = c * c * (0.16 + 0.85 * thin)
         }

@@ -20,7 +20,7 @@ struct ChopPhoto: View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image = UIImage.chopPhoto(level.map { "\(chop.id)_\($0)" } ?? "blank_\(ChopExhibit(blank: chop).design.form)") {
+                if let image = UIImage.chopPhoto(level.map { "\(chop.id)_\($0)" } ?? "blank_\(chop.riddle == nil ? chop.id : "casket")") {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     Color.xuan.opacity(0.2)
