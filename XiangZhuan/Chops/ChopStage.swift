@@ -35,6 +35,8 @@ final class ChopStage: RenderedStage {
     private let ibl = Entity()
     private let holder = Entity()
     private let print = ModelEntity()
+    /// 印文左边的落款。
+    private let signature = ModelEntity()
     private let lamp = Entity()
     /// 印章脚下的一圈暗。
     private let contact = ModelEntity()
@@ -76,6 +78,7 @@ final class ChopStage: RenderedStage {
         root.addChild(holder)
         print.position = Self.mark
         root.addChild(print)
+        root.addChild(signature)
         root.addChild(contact)
         resized(aspect: 1)
     }
@@ -95,7 +98,7 @@ final class ChopStage: RenderedStage {
         let dusk = ModelEntity(mesh: .generatePlane(width: 2.9, depth: 2.9), materials: [assets.overlay("vignette", tint: UIColor(red: 0.05, green: 0.035, blue: 0.025, alpha: 1), opacity: 1)])
         dusk.position = [0, 0.0003, 0.03]
         root.addChild(dusk)
-        for entity in [sheet, print] { Studio.receiveEnvironment(entity, from: ibl) }
+        for entity in [sheet, print, signature] { Studio.receiveEnvironment(entity, from: ibl) }
 
         var light = SpotLightComponent(color: UIColor(red: 1, green: 0.89, blue: 0.76, alpha: 1), intensity: 7600, innerAngleInDegrees: 14, outerAngleInDegrees: 38, attenuationRadius: 5)
         light.attenuationFalloffExponent = 2
@@ -148,12 +151,30 @@ final class ChopStage: RenderedStage {
         } else {
             print.model = nil
         }
+        sign(exhibit, assets)
         print.isEnabled = true
+        // 刚得到的，盖完印才有落款。
+        signature.isEnabled = !stampsOnArrival
         pose()
         if stampsOnArrival {
             stampsOnArrival = false
             stamp()
         }
+    }
+
+    /// 把落款写在印文左边，下面对齐。
+    private func sign(_ exhibit: ChopExhibit, _ assets: SceneAssets) {
+        guard let (image, size) = ChopCarving.signature(exhibit.note), let mask = try? TextureResource(image: image, options: .init(semantic: .raw)) else {
+            signature.model = nil
+            return
+        }
+        let w = Float(size.width), h = Float(size.height), seal = ChopCarving.size(exhibit.design.form)
+        var ink = assets.stain(UIColor(red: 0.12, green: 0.10, blue: 0.09, alpha: 1), mask: mask)
+        ink.writesDepth = false
+        signature.model = ModelComponent(mesh: .generatePlane(width: w, depth: h), materials: [ink])
+        let left = Self.mark.x - Float(seal.width) / 2000 * zoom, bottom = Self.mark.z + Float(seal.height) / 2000 * zoom
+        // 比印文那一层高一点点：印文的面是方的，四周透明的地方也会挡住字。
+        signature.position = [left - 0.009 - w / 2, Self.mark.y + 0.0008, bottom - h / 2]
     }
 
     // MARK: - 手
@@ -188,6 +209,7 @@ final class ChopStage: RenderedStage {
         wantedTip = 0
         if reducesMotion {
             tip = 0
+            signature.isEnabled = true
             pose()
             onContact()
             return
@@ -212,6 +234,7 @@ final class ChopStage: RenderedStage {
             if next >= Self.contact, !hasTouchedPaper {
                 hasTouchedPaper = true
                 print.isEnabled = true
+                signature.isEnabled = true
                 onContact()
             }
         }

@@ -49,8 +49,8 @@ enum ChopCarving {
         case .round: .round
         case .gourd: .gourd
         case .beast: .beast
-        case .blossom: .blossom
-        case .boulder: .boulder
+        case let .blossom(month): .blossom(month: month)
+        case let .boulder(piece): .boulder(piece)
         case .casket: .casket
         }
         return ChopSolid(shape, half: half)
@@ -95,7 +95,11 @@ enum ChopCarving {
             if form == .gourd {
                 // 上下两个圆里各一个字，下面的大一些。
                 cell = i == 0 ? CGRect(x: -5.0, y: -14.2, width: 10, height: 10.2) : CGRect(x: -7.0, y: -0.6, width: 14, height: 13.4)
-            } else if form == .blossom {
+            } else if face.motif != nil {
+                // 右边一个字占满，左边的字短一些，下面留给小图案。
+                let gap: CGFloat = 1.3, w = (Self.motifArea.width - gap) / 2, x = i == 0 ? Self.motifArea.maxX - w : Self.motifArea.minX
+                cell = CGRect(x: x, y: Self.motifArea.minY, width: w, height: Self.motifArea.height - (i == 0 ? 0 : ChopMotif.size.height + gap))
+            } else if case .blossom = form {
                 let h = (area.height - gap * (n - 1)) / n
                 cell = CGRect(x: area.minX, y: area.minY + CGFloat(i) * (h + gap), width: area.width, height: h)
             } else {
@@ -116,9 +120,17 @@ enum ChopCarving {
                 add(stroke.map { CGPoint(x: inside.minX + CGFloat($0.x) * inside.width, y: inside.minY + CGFloat($0.y) * inside.height) }, corner: width * 0.55, to: line)
             }
         }
-        let fat = line.copy(strokingWithWidth: width, lineCap: .square, lineJoin: .round, miterLimit: 2).normalized(using: .winding)
+        var fat = line.copy(strokingWithWidth: width, lineCap: .square, lineJoin: .round, miterLimit: 2).normalized(using: .winding)
+        if let motif = face.motif {
+            let size = ChopMotif.size, area = Self.motifArea
+            var place = CGAffineTransform(translationX: area.minX + size.width / 2, y: area.maxY - size.height / 2)
+            if let drawn = motif.path.copy(using: &place) { fat = fat.union(drawn, using: .winding) }
+        }
         return worn(fat, by: min(face.isRed ? 0.10 : 0.15, width * 0.09), seed: 11 + ChopLump.seed(face.text))
     }
+
+    /// 随形章上刻字和图案的地方。
+    private static let motifArea = CGRect(x: -11.3, y: -9.1, width: 22.6, height: 18.2)
 
     /// 一笔，转角略圆。
     private static func add(_ points: [CGPoint], corner: CGFloat, to path: CGMutablePath) {
@@ -204,31 +216,32 @@ enum ChopCarving {
     /// 印文图片的边长是印面长边的多少倍。
     static let margin: CGFloat = 1.08
 
-    /// 边款：竖着刻的小字，从右往左。白色是刻掉的地方。
-    static func note(_ columns: [String], width: Int, height: Int) -> CGImage? {
-        let longest = columns.map(\.count).max() ?? 1
-        let step = min(CGFloat(height) * 0.94 / CGFloat(longest), CGFloat(width) / CGFloat(columns.count) * 0.82)
-        let font = noteFont(size: step * 0.96)
-        return mask(width: width, height: height) { context in
+    /// 落款：写在纸上的几行小字，竖着写，从右往左，头一行顶格。
+    /// - Returns: 遮罩，和它在纸上有多大（米）。
+    static func signature(_ columns: [String]) -> (image: CGImage, size: CGSize)? {
+        guard let longest = columns.map(\.count).max(), longest > 0 else { return nil }
+        // 纸是斜着看的，上下会压扁，所以字距放宽一点。
+        let step = min(0.0205, 0.142 / CGFloat(longest)), glyph = step * 0.80, lane = glyph * 1.42, pixels: CGFloat = 9000
+        let size = CGSize(width: lane * CGFloat(columns.count), height: step * CGFloat(longest))
+        let font = signatureFont(size: glyph * pixels)
+        let image = mask(width: Int(size.width * pixels), height: Int(size.height * pixels)) { context in
             UIGraphicsPushContext(context)
-            let total = step * 1.18 * CGFloat(columns.count)
             for (i, column) in columns.enumerated() {
-                let x = (CGFloat(width) + total) / 2 - (CGFloat(i) + 0.5) * step * 1.18
+                let x = (size.width - (CGFloat(i) + 0.5) * lane) * pixels
                 for (k, character) in column.enumerated() {
-                    let text = NSAttributedString(string: String(character), attributes: [.font: font, .foregroundColor: UIColor.white, .strokeColor: UIColor.white, .strokeWidth: -5])
+                    let text = NSAttributedString(string: String(character), attributes: [.font: font, .foregroundColor: UIColor.white])
                     let box = text.size()
-                    text.draw(at: CGPoint(x: x - box.width / 2, y: CGFloat(height) * 0.03 + (CGFloat(k) + 0.5) * step - box.height / 2))
+                    text.draw(at: CGPoint(x: x - box.width / 2, y: (CGFloat(k) + 0.5) * step * pixels - box.height / 2))
                 }
             }
             UIGraphicsPopContext()
-        } shade: { _, _ in 1 }
+        } shade: { x, y in 0.80 + 0.16 * Noise.fractal(SIMD2(Float(x), Float(y)) * 0.02, octaves: 3, seed: 7) }
+        return image.map { ($0, size) }
     }
 
-    private static func noteFont(size: CGFloat) -> UIFont {
-        for name in ["HiraMinProN-W6", "HiraMinProN-W3"] {
-            if let font = UIFont(name: name, size: size) { return font }
-        }
-        let base = UIFont.systemFont(ofSize: size, weight: .regular)
+    private static func signatureFont(size: CGFloat) -> UIFont {
+        if let font = UIFont(name: "HiraMinProN-W6", size: size) { return font }
+        let base = UIFont.systemFont(ofSize: size, weight: .semibold)
         return base.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? base
     }
 

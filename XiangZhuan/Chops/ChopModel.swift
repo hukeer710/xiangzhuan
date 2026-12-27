@@ -9,8 +9,8 @@ enum ChopModel {
     /// 贴图是现算的，放到后台去，不卡画面。
     static func make(_ exhibit: ChopExhibit, assets: SceneAssets) async -> Entity {
         let chop = Entity(), design = exhibit.design, form = design.form, skin = design.skin(exhibit.grade)
-        let solid = ChopCarving.solid(form), note = note(exhibit), lump = ChopLump(exhibit.lump), isUsed = exhibit.state == .carved
-        let surfaces = await Task.detached(priority: .userInitiated) { solid.surfaces(skin, lump: lump, note: note, isUsed: isUsed) }.value
+        let solid = ChopCarving.solid(form), lump = ChopLump(exhibit.lump), isUsed = exhibit.state == .carved
+        let surfaces = await Task.detached(priority: .userInitiated) { solid.surfaces(skin, lump: lump, isUsed: isUsed) }.value
         // 石头和玉磨光后上过蜡，像罩着一层薄薄的清漆；铜没有。
         let (coat, blur): (Float, Float) = switch skin {
         case .qingtian, .furong, .jixue, .jiangyou, .baifurong, .zitan, .niujiao: (0.45, 0.14)
@@ -75,29 +75,6 @@ enum ChopModel {
         var m = assets.surface("bronze", tint: tint, usesColorMap: false, metallic: skin == .bronze ? 1 : 0, roughness: skin == .bronze ? 1.2 : 1.7, tile: [26, 26])
         m.specular = 0.3
         return m
-    }
-
-    // MARK: - 边款
-
-    private static func note(_ exhibit: ChopExhibit) -> ChopNote? {
-        guard !exhibit.note.isEmpty else { return nil }
-        let low: SIMD2<Float>, high: SIMD2<Float>
-        switch exhibit.design.form {
-        case .plain: (low, high) = ([-8.0, 6.0], [8.0, 29.0])
-        case .round: (low, high) = ([-7.6, 2.6], [7.6, 20.4])
-        case .gourd: (low, high) = ([-7.4, 3.0], [7.4, 22.0])
-        case .beast: (low, high) = ([-12.5, 2.4], [12.5, 16.4])
-        case .casket: return nil
-        case .tile: (low, high) = ([-9.5, 2.6], [9.5, 23.2])
-        case .blossom: (low, high) = ([-7.0, 2.6], [7.0, 23.2])
-        case .boulder: (low, high) = ([-7.5, 4.0], [7.5, 20.5])
-        }
-        let size = (high - low) * 40
-        // 矮的印身分成四列刻，高的把日期和缘由各接成一列。
-        let parts = exhibit.note, half = (parts.count + 1) / 2
-        let columns = exhibit.design.form == .beast ? parts : [parts[..<half].joined(), parts[half...].joined()]
-        guard let image = ChopCarving.note(columns, width: Int(size.x), height: Int(size.y)), let raster = Raster(image) else { return nil }
-        return ChopNote(image: raster, low: low, high: high)
     }
 
     // MARK: - 影子

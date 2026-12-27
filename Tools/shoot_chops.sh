@@ -15,6 +15,9 @@ for c in first six unbroken moon rekindle dawn seasons rain study hours.100 hour
 for c in breath hands days; do for g in 0 1 2; do SHOTS+=("${c}_$g|$c $g"); done; done
 for c in first six breath hands days unbroken moon rekindle dawn seasons hours.100 hours.300 hours.1000; do SHOTS+=("blank_$c|$c blank"); done
 SHOTS+=("blank_casket|rain blank")
+# 月令三档，节令一档，和各自还没刻的石料。
+for m in 1 2 3 4 5 6 7 8 9 10 11 12; do for g in 0 1 2; do SHOTS+=("month.${m}_$g|month.$m $g"); done; SHOTS+=("blank_month.$m|month.$m blank"); done
+for f in newyear spring lantern qingming dragonboat qixi midautumn chongyang solstice; do SHOTS+=("festival.${f}_0|festival.$f 0" "blank_festival.$f|festival.$f blank"); done
 
 cat > "${TMPDIR:-/tmp}/crop_chop.py" <<'PY'
 import sys

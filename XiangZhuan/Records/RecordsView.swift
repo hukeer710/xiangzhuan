@@ -100,13 +100,13 @@ struct RecordsView: View {
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("印谱")
-                    Text("得到 \(Set(chops.map(\.chopID)).count) / \(ChopBook.all.count) 枚")
+                    Text(Self.bookCount(chops.map(\.earned)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
                     if focus.hasUnseenChops {
-                        Text("新").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
+                        Text("新").font(.caption.bold()).fixedSize().padding(.horizontal, 8).padding(.vertical, 3).background(Color.cinnabar, in: .capsule)
                     }
                     ForEach(chops.prefix(3)) { record in
                         if let chop = record.earned.chop {
@@ -119,6 +119,13 @@ struct RecordsView: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// 有日子的年年有新的，不算在 15 枚里。
+    private static func bookCount(_ earned: [EarnedChop]) -> String {
+        let dated = Set(earned.filter { $0.chop?.category.isDated == true }.map(\.issueID)).count
+        let permanent = Set(earned.map(\.issueID)).count - dated
+        return "\(permanent) / \(ChopBook.all.count) 枚" + (dated > 0 ? "，月令节令 \(dated) 枚" : "")
     }
 
     private func rows(_ records: [FocusRecord]) -> some View {

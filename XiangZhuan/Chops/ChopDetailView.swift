@@ -4,7 +4,8 @@ import SwiftUI
 
 /// 点开一枚印章：转着看，翻过来看印面，按住盖一个印；下面写着条件、日期和进度。
 struct ChopDetailView: View {
-    var chop: Chop
+    var slot: ChopSlot
+    private var chop: Chop { slot.chop }
     @Environment(FocusModel.self) private var focus
     @Query private var records: [ChopRecord]
     @State private var stage = ChopStage()
@@ -13,7 +14,7 @@ struct ChopDetailView: View {
     /// 正在看哪一次得到的；没选过就看最新的。
     @State private var pickedID: String?
 
-    private var history: ChopHistory { ChopHistory(chop, records) }
+    private var history: ChopHistory { ChopHistory(slot, records) }
 
     var body: some View {
         let history = history
@@ -50,14 +51,14 @@ struct ChopDetailView: View {
         VStack(spacing: 6) {
             if let shown {
                 let level = chop.levels[shown.level]
-                Text(level.name).font(.title.bold())
+                Text(level.name + (slot.occasion.map { " · \($0) 年" } ?? "")).font(.title.bold())
                 Text(level.rule).font(.subheadline).foregroundStyle(.secondary)
                 Text("\(ChopText.day(shown.date))得到" + (chop.levels.count > 1 ? " · \(ChopGrade(rawValue: shown.level)?.name ?? "")" : ""))
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
                 Text(chop.riddle == nil ? chop.levels[0].name : "锦盒").font(.title.bold())
                 Text(chop.riddle ?? chop.levels[0].rule).font(.subheadline).foregroundStyle(.secondary)
-                Text("还没有得到").font(.footnote).foregroundStyle(.secondary)
+                Text(slot.issue.map { ChopText.window($0) } ?? "还没有得到").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .multilineTextAlignment(.center)
@@ -85,6 +86,10 @@ struct ChopDetailView: View {
                         Button { pickedID = each.id } label: {
                             VStack(spacing: 4) {
                                 ChopPrint(chop: chop, level: each.level, size: 56)
+                                // 月令印三档的印文一样，写上印材才分得清。
+                                if chop.category == .monthly {
+                                    Text(ChopText.rank(chop, each.level)).font(.caption.weight(.semibold)).foregroundStyle(.black.opacity(0.8))
+                                }
                                 Text(ChopText.day(each.date))
                                     .font(.caption2)
                                     .foregroundStyle(.black.opacity(0.65))
@@ -94,7 +99,7 @@ struct ChopDetailView: View {
                             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cinnabar, lineWidth: each.id == shown?.id ? 2.5 : 0) }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(chop.levels[each.level].name)，\(ChopText.day(each.date))")
+                        .accessibilityLabel("\(ChopText.rank(chop, each.level))，\(ChopText.day(each.date))")
                         .accessibilityAddTraits(each.id == shown?.id ? .isSelected : [])
                     }
                 }
@@ -107,15 +112,15 @@ struct ChopDetailView: View {
     /// 还差多少；升得了级的写下一档，能再得的写怎样再得。
     @ViewBuilder private func next(_ history: ChopHistory) -> some View {
         let isEarned = history.level != nil
-        let level = history.nextLevel ?? (chop.renewal == .once ? nil : 0)
+        let level = history.isLive ? history.nextLevel ?? (chop.renewal == .once || chop.category.isDated ? nil : 0) : nil
         if let level, let progress = ChopText.progress(chop, level, focus.chopTally) {
             VStack(alignment: .leading, spacing: 8) {
                 if isEarned {
-                    Text(history.nextLevel == nil ? Self.again(chop) : "再升「\(chop.levels[level].name)」：\(chop.levels[level].rule)").font(.subheadline)
+                    Text(history.nextLevel == nil ? Self.again(chop) : "再升「\(ChopText.rank(chop, level))」：\(chop.levels[level].rule)").font(.subheadline)
                 }
                 ProgressView(value: Double(progress.done), total: Double(progress.goal))
                     .accessibilityHidden(true)
-                Text(Self.since(chop) + progress.text).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                Text((slot.occasion == nil ? Self.since(chop) : chop.category == .monthly ? "这个月 " : "已经 ") + progress.text).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)

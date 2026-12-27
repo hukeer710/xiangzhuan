@@ -8,8 +8,8 @@ struct ChopAwards: Identifiable, Equatable {
     var others: Int
 
     init(_ all: [EarnedChop]) {
-        // 同一枚连升几档，只展示最高的那档；重复得到的，只展示最近一次。
-        let best = Dictionary(grouping: all, by: \.chopID).values.compactMap { $0.max { ($0.level, $0.date) < ($1.level, $1.date) } }
+        // 同一枚连升几档，只展示最高的那档；重复得到的，只展示最近一次。月令印每个月是单独的一枚。
+        let best = Dictionary(grouping: all, by: \.issueID).values.compactMap { $0.max { ($0.level, $0.date) < ($1.level, $1.date) } }
         shown = Array(best.sorted { ($0.date, $0.level) > ($1.date, $1.level) }.prefix(3))
         others = best.count - shown.count
     }
