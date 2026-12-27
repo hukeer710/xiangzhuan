@@ -13,6 +13,8 @@ struct ChopDetailView: View {
     @State private var haptics = Haptics()
     @State private var isFaceUp = false
     @State private var isReady = false
+    @State private var showsBack = false
+    @State private var opened = Date.now
     /// 正在看哪一次得到的；没选过就看最新的。
     @State private var pickedID: String?
 
@@ -33,9 +35,24 @@ struct ChopDetailView: View {
             }
         }
         .logoLoading(until: isReady, isPaper: true)
-        // 加载时标题和返回也先收起来。
-        .navigationTitle(isReady ? chop.category.title : "")
-        .navigationBarBackButtonHidden(!isReady)
+        // 标题一直占着位置，加载时只是看不见：收起来的话，导航栏会变矮，出来时整页往下跳。
+        .navigationTitle(chop.category.title)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(chop.category.title)
+                    .font(.headline)
+                    .opacity(isReady ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3), value: isReady)
+            }
+        }
+        .navigationBarBackButtonHidden(!showsBack)
+        .task(id: isReady) {
+            guard isReady else { return }
+            // 页面还在滑进来，等它停稳了再让返回按钮出来。
+            let left = 0.6 - Date.now.timeIntervalSince(opened)
+            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+            withAnimation { showsBack = true }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .tint(.brass)
         .onAppear {
