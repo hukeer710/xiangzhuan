@@ -9,8 +9,8 @@ enum ChopModel {
     /// 贴图是现算的，放到后台去，不卡画面。
     static func make(_ exhibit: ChopExhibit, assets: SceneAssets) async -> Entity {
         let chop = Entity(), design = exhibit.design, form = design.form, skin = design.skin(exhibit.grade)
-        let solid = ChopCarving.solid(form), note = note(exhibit)
-        let surfaces = await Task.detached(priority: .userInitiated) { solid.surfaces(skin, note: note) }.value
+        let solid = ChopCarving.solid(form), note = note(exhibit), lump = ChopLump(exhibit.lump), isUsed = exhibit.state == .carved
+        let surfaces = await Task.detached(priority: .userInitiated) { solid.surfaces(skin, lump: lump, note: note, isUsed: isUsed) }.value
         // 石头和玉磨光后上过蜡，像罩着一层薄薄的清漆；铜没有。
         let (coat, blur): (Float, Float) = switch skin {
         case .qingtian, .furong, .jixue, .jiangyou, .baifurong, .zitan, .niujiao: (0.45, 0.14)

@@ -51,7 +51,7 @@ struct ChopSolidTests {
     @Test("网格贴着表面，法线朝外，三角形朝外", arguments: 0..<8)
     func hugsTheSurface(_ i: Int) {
         let solid = Self.solids[i]
-        for surface in solid.surfaces(.jade, note: nil, detail: 0.05) {
+        for surface in solid.surfaces(.jade, lump: ChopLump("days/2"), note: nil, detail: 0.05) {
             let m = surface.mesh
             var off = 0, bad = 0, flipped = 0
             for (p, n) in zip(m.positions, m.normals) {
@@ -70,11 +70,58 @@ struct ChopSolidTests {
         }
     }
 
-    @Test("每种印材的颜色都不越界，也不是一片死色", arguments: ChopSkin.allCases)
+    @Test("每种印材换哪一块料，颜色都不越界，也不是一片死色", arguments: ChopSkin.allCases)
     func skinsVary(_ skin: ChopSkin) {
-        let surface = Self.solids[0].surfaces(skin, note: nil, detail: 0.08)[0]
-        let greens = stride(from: 1, to: surface.color.pixels.count, by: 4).map { Int(surface.color.pixels[$0]) }
-        #expect(greens.max()! - greens.min()! > 40)
-        #expect(greens.reduce(0, +) / greens.count < 245)
+        for name in ["first/0", "unbroken/0", "moon/0", "days/2"] {
+            let greens = Self.greens(skin, name)
+            #expect(greens.max()! - greens.min()! > 40, "\(name)")
+            #expect(greens.reduce(0, +) / greens.count < 245, "\(name)")
+        }
+    }
+
+    @Test("同一种印材，名字不同花纹就不同，同一个名字每次都一样", arguments: ChopSkin.allCases.filter { $0 != .brocade })
+    func everyLumpIsItsOwn(_ skin: ChopSkin) {
+        let names = ["first/0", "six/0", "breath/0", "hands/0"], all = names.map { Self.greens(skin, $0) }
+        #expect(Self.greens(skin, names[0]) == all[0])
+        for i in 0..<all.count {
+            for j in 0..<i {
+                let apart = zip(all[i], all[j]).reduce(0) { $0 + abs($1.0 - $1.1) } / all[i].count
+                #expect(apart >= 5, "\(names[i]) 和 \(names[j]) 只差 \(apart)")
+            }
+        }
+    }
+
+    @Test("同一类的几枚，整体颜色也分得开", arguments: [
+        (ChopSkin.jiangyou, ["first/0", "six/0", "breath/0", "hands/0"]), (.qingtian, ["days/0", "unbroken/0", "moon/0", "rekindle/0"]),
+        (.baifurong, ["dawn/0", "seasons/0"]), (.zitan, ["rain/0", "study/0"]), (.niujiao, ["hours.100/0", "hours.300/0", "hours.1000/0"]),
+    ])
+    func siblingsDiffer(_ skin: ChopSkin, _ names: [String]) {
+        let means = names.map { name -> SIMD3<Float> in
+            let pixels = Self.solids[0].surfaces(skin, lump: ChopLump(name), note: nil, detail: 0.08)[0].color.pixels
+            var sum = SIMD3<Float>()
+            for k in stride(from: 0, to: pixels.count, by: 4) { sum += [Float(pixels[k]), Float(pixels[k + 1]), Float(pixels[k + 2])] }
+            return sum / Float(pixels.count / 4)
+        }
+        for i in 0..<means.count {
+            for j in 0..<i {
+                let apart = simd_distance(means[i], means[j])
+                #expect(apart > 8, "\(names[i]) 和 \(names[j]) 只差 \(apart)")
+            }
+        }
+    }
+
+    @Test("没盖过印的石料，底边不沾印泥")
+    func blankIsClean() {
+        func reds(_ isUsed: Bool) -> Int {
+            let pixels = Self.solids[0].surfaces(.qingtian, lump: ChopLump("days/0"), note: nil, isUsed: isUsed, detail: 0.2)[0].color.pixels
+            return stride(from: 0, to: pixels.count, by: 4).filter { Int(pixels[$0]) > Int(pixels[$0 + 1]) * 2 }.count
+        }
+        #expect(reds(true) > 0)
+        #expect(reds(false) == 0)
+    }
+
+    private static func greens(_ skin: ChopSkin, _ name: String) -> [Int] {
+        let pixels = solids[0].surfaces(skin, lump: ChopLump(name), note: nil, detail: 0.08)[0].color.pixels
+        return stride(from: 1, to: pixels.count, by: 4).map { Int(pixels[$0]) }
     }
 }
