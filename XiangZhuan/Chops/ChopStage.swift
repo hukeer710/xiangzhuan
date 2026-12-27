@@ -257,6 +257,8 @@ final class ChopStage: RenderedStage {
     /// 盖一个印：拿起来，压下去，再放回原处。
     func stamp() {
         guard stamping == nil, shown?.state == .carved else { return }
+        // 还没轮到自己盖，人先按着盖了，就不用再盖一次。
+        stampsOnArrival = false
         wantedTip = 0
         if reducesMotion {
             tip = 0
@@ -351,7 +353,8 @@ struct ChopStageView: View {
                 stage.setUp(await scene.loadAssets())
                 await stage.settle()
                 onReady()
-                try? await Task.sleep(for: .seconds(LogoLoading.leaving))
+                // 线条走完，让印章先立一会儿，看清楚了再盖。
+                try? await Task.sleep(for: .seconds(LogoLoading.leaving + (stamping ? 0.6 : 0)))
                 stage.isCovered = false
             }
             .contentShape(Rectangle())
