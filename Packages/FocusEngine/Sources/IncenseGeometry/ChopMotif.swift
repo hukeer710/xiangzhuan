@@ -2,8 +2,8 @@ import CoreGraphics
 
 /// 节令印上，刻在字旁边的小图案。
 public enum ChopMotif: String, Sendable, CaseIterable {
-    /// 元旦：日出。春节：鱼。元宵：灯。清明：柳。端午：龙舟。
-    case sunrise, fish, lantern, willow, boat
+    /// 元旦：日出。春节：鱼。元宵：灯。清明：柳。端午：粽子。
+    case sunrise, fish, lantern, willow, zongzi
     /// 七夕：鹊桥。中秋：云里的月亮。重阳：山。冬至：雪花。
     case bridge, moon, mountain, snow
 
@@ -39,16 +39,19 @@ public enum ChopMotif: String, Sendable, CaseIterable {
         case .willow:
             let leaves: [(CGFloat, CGFloat, CGFloat)] = [(-3.9, -1.75, 0.95), (-2.9, -1.45, -0.55), (-1.9, -1.0, 1.05), (-0.7, -0.55, -0.45), (0.3, 0, 1.1), (1.4, 0.45, -0.35), (2.4, 0.95, 1.0), (3.3, 1.35, -0.1)]
             return Self.union([Self.curve((-5.1, -2.2), (-0.8, -1.2), (3.8, 1.5), 0.48)] + leaves.map { x, y, a in Self.leaf(x, y, angle: a, long: 2.35, wide: 0.52) })
-        case .boat:
-            let hull = CGMutablePath()
-            hull.move(to: CGPoint(x: -4.4, y: 0.1))
-            hull.addLine(to: CGPoint(x: 4.3, y: 0.1))
-            hull.addCurve(to: CGPoint(x: -4.4, y: 0.1), control1: CGPoint(x: 3.0, y: 2.2), control2: CGPoint(x: -3.0, y: 2.2))
-            hull.closeSubpath()
-            let head = [Self.line([(-3.7, 0.7), (-4.1, -1.5)], 1.0), Self.line([(-4.1, -1.6), (-5.1, -1.2)], 0.8), Self.line([(-3.9, -1.7), (-3.2, -2.6)], 0.42)]
-            let tail = [Self.curve((3.7, 0.6), (4.9, -0.6), (4.5, -2.3), 0.62)]
-            let crew = [-1.9, -0.3, 1.3, 2.7].flatMap { [Self.disc($0, -1.05, 0.55), Self.line([($0 + 0.35, -0.2), ($0 - 0.55, 2.6)], 0.38)] }
-            return Self.union([hull] + head + tail + crew)
+        case .zongzi:
+            // 一大一小两只，圆胖的三角。叶子的折痕和系的绳是空开的，不能多：纸上斜着看会压扁，线一多就碎了。
+            let whole = Self.blob((-0.45, -2.55), [
+                ((-0.2, -2.95), (0.2, -2.95), (0.45, -2.55)), ((1.1, -1.5), (2.0, 0.2), (2.55, 1.35)), ((2.95, 2.2), (2.5, 2.75), (1.7, 2.75)),
+                ((0.6, 2.8), (-0.6, 2.8), (-1.7, 2.75)), ((-2.5, 2.75), (-2.95, 2.2), (-2.55, 1.35)), ((-2.0, 0.2), (-1.1, -1.5), (-0.45, -2.55)),
+            ])
+            let fold = Self.curve((0.05, -1.95), (-0.2, -1.0), (-0.95, -0.05), 0.32)
+            let string = [Self.curve((-2.9, 0.6), (0, 1.15), (2.9, 0.6), 0.38)] + [-1.0, 1.0].map { (s: CGFloat) in Self.curve((0, 0.85), (0.5 * s, 1.4), (0.75 * s, 2.15), 0.32) }
+            let one = whole.subtracting(Self.union([fold] + string), using: .winding)
+            return Self.union([(-2.4, 0, 1.0), (2.95, 0.55, 0.8)].map { (x: CGFloat, y: CGFloat, scale: CGFloat) in
+                var place = CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale)
+                return one.copy(using: &place) ?? one
+            })
         case .bridge:
             let arch = [Self.curve((-5.0, 2.5), (0, -1.7), (5.0, 2.5), 0.72), Self.curve((-3.2, 2.6), (0, 0.4), (3.2, 2.6), 0.42)]
             return Self.union(arch + [Self.star(-3.5, -1.35, 1.5), Self.star(3.5, -1.35, 1.5), Self.disc(-1.2, -1.9, 0.34), Self.disc(0.1, -1.35, 0.34), Self.disc(1.3, -2.1, 0.34)])
@@ -72,6 +75,14 @@ public enum ChopMotif: String, Sendable, CaseIterable {
     private static func shape(_ points: [(CGFloat, CGFloat)]) -> CGPath {
         let path = CGMutablePath()
         path.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) })
+        path.closeSubpath()
+        return path
+    }
+    /// 弯弯的一整块：从一点出发，每一段是两个控制点和终点。
+    private static func blob(_ start: (CGFloat, CGFloat), _ parts: [((CGFloat, CGFloat), (CGFloat, CGFloat), (CGFloat, CGFloat))]) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: start.0, y: start.1))
+        for (a, b, end) in parts { path.addCurve(to: CGPoint(x: end.0, y: end.1), control1: CGPoint(x: a.0, y: a.1), control2: CGPoint(x: b.0, y: b.1)) }
         path.closeSubpath()
         return path
     }

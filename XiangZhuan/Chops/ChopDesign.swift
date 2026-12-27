@@ -113,7 +113,7 @@ extension ChopDesign {
         case "festival.spring": [Face("春節", red: true, .fish)]
         case "festival.lantern": [Face("元宵", red: true, .lantern)]
         case "festival.qingming": [Face("清明", red: true, .willow)]
-        case "festival.dragonboat": [Face("端午", red: true, .boat)]
+        case "festival.dragonboat": [Face("端午", red: true, .zongzi)]
         case "festival.qixi": [Face("七夕", red: false, .bridge)]
         case "festival.midautumn": [Face("中秋", red: false, .moon)]
         case "festival.chongyang": [Face("重陽", red: true, .mountain)]
