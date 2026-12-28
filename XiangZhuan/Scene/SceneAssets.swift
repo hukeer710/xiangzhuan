@@ -34,7 +34,7 @@ final class SceneAssets {
         "crane_normal", "pheasant_normal", "enamel_normal", "leaf_normal", "xuan_normal", "paste_normal",
     ]
     private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal", "paste_rough"]
-    private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
+    private static let alphas = ["contact", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
 
     init() async {
         var descriptor = UnlitMaterial.Program.Descriptor()

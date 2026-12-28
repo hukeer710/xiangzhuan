@@ -7,6 +7,8 @@ enum RenderPace {
     case lively
     /// 香静静地烧：只有烟在飘，火光在跳。
     case calm
+    /// 工具拿在手里没动，只轻轻地浮着。
+    case resting
     /// 什么都没动，不用画。
     case still
 
@@ -14,6 +16,8 @@ enum RenderPace {
         switch self {
         // 烟飘得慢，可一秒三十帧还是看得出一顿一顿的。底图不用每帧重画，六十帧还画得过来。
         case .lively, .calm: 60
+        // 浮得很慢，一帧挪不到半个像素，十五帧就看不出来。手一碰马上回到六十帧。
+        case .resting: 15
         case .still: 30
         }
     }
@@ -32,9 +36,7 @@ protocol RenderedStage: AnyObject {
     /// 画面的宽高比变了。
     func resized(aspect: Float)
     /// 浮在画面上的烟和火光，单独画一层。没有的话整个场景一起画。
-    var haze: Entity? { get }
-    /// 现在有没有烟和火光。
-    var showsHaze: Bool { get }
+    var haze: Haze? { get }
     /// 除了烟和火光，画面变了没有。问过以后就当作画过了。
     func takeChange() -> Bool
     /// 画完了一帧。
@@ -42,8 +44,7 @@ protocol RenderedStage: AnyObject {
 }
 
 extension RenderedStage {
-    var haze: Entity? { nil }
-    var showsHaze: Bool { false }
+    var haze: Haze? { nil }
     func takeChange() -> Bool { true }
     func drewFrame() {}
 }
@@ -125,6 +126,7 @@ final class RenderView: UIView {
     @objc private func setNeedsFrames() {
         framesLeft = 12
         isBaseFresh = false
+        if pace == .resting { setPace(stage.pace) }
         link?.isPaused = false
     }
 
@@ -178,7 +180,7 @@ final class RenderView: UIView {
         nonisolated(unsafe) let frame = drawable
         let isChanged = stage.takeChange()
         do {
-            if stage.showsHaze, let haze {
+            if stage.haze?.isVisible == true, let haze {
                 if !haze.fit(drawable.texture) { isBaseFresh = false }
                 // 两层的指令都交给显卡了，才能动场景。
                 let parts = DispatchGroup()
@@ -202,10 +204,7 @@ final class RenderView: UIView {
                     isBaseFresh = true
                     sinceBase = 0
                 }
-                parts.enter()
-                do {
-                    try haze.draw(dt, through: stage.camera, on: drawable, at: isLively ? nil : shown) { parts.leave() }
-                } catch { parts.leave(); throw error }
+                haze.draw(through: stage.camera, on: drawable, at: isLively ? nil : shown)
                 parts.notify(queue: .main) { [weak self] in self?.finish() }
                 return
             }

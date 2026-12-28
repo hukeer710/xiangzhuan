@@ -107,25 +107,19 @@ final class IncenseScene: RenderedStage {
     /// 火点。点光源挂在这里。
     private let ember = Entity()
     /// 烟、光晕、火星：香烧着时只有它们在动，单独画一层。
-    private let air = Entity()
-    /// 光晕和火星，跟着火点走。
-    private let glow = Entity()
-    var haze: Entity? { air }
-    var showsHaze: Bool { glow.isEnabled || smoke.contains(where: \.isVisible) }
+    private let air = Haze()
+    var haze: Haze? { air }
     /// 除了烟和火光，别的有没有变。
     private var isChanged = true
     func takeChange() -> Bool {
         defer { isChanged = false }
         return isChanged
     }
-    private let halo = Entity()
-    private var smoke: [SmokeRibbon] = []
 
     /// 画面上的燃烧进度，每帧向实际进度靠拢，火线就不会一秒跳一下。
     private var shownProgress: Float = 0
     /// 上次生成火线那一段时的样子，变化太小就不重做。
     private var built: (progress: Float, burning: Bool)?
-    private var clock: Float = 0
     private var seenTaps = 0
     private var sinceTap: Float = 10
     /// 上次有变化以后过了多久。镜头、工具要一两秒才停稳。
@@ -135,8 +129,10 @@ final class IncenseScene: RenderedStage {
 
     /// 只有打香篆、转盘子、换东西时才要画得快；香静静烧着时只画烟，不动时不画，手机才不会发热。
     var pace: RenderPace {
-        if wanted.step != nil || sinceChange < 3 || table.turntable.isGliding { return .lively }
-        if wanted.isBurning || smoke.contains(where: \.isVisible) { return .calm }
+        if sinceChange < 3 || table.hand.isDown || table.turntable.isGliding { return .lively }
+        // 打香篆时手停下来，只有工具轻轻地浮着。点香那一步线香在冒烟，烟要画得匀。
+        if let step = wanted.step { return step == .lightIncense || air.isVisible ? .lively : .resting }
+        if wanted.isBurning || air.isVisible { return .calm }
         return .still
     }
 
@@ -180,8 +176,6 @@ final class IncenseScene: RenderedStage {
         root.addChild(dish)
         dish.addChild(incense)
         root.addChild(bench.root)
-        air.addChild(glow)
-        glow.isEnabled = false
     }
 
     // MARK: - 加载
@@ -321,7 +315,7 @@ final class IncenseScene: RenderedStage {
         // 差得多说明是刚打开 App 或重新开始，直接跳过去。
         if abs(target - shownProgress) > 0.03 {
             // 锁屏很久再回来，火点会挪一大截：旧的烟不跟过去，从新的位置重新升起。
-            if state.isBurning { for s in smoke { s.clear() } }
+            if state.isBurning { air.clear() }
             shownProgress = target
         } else if !state.isBurning {
             shownProgress = target
@@ -574,8 +568,11 @@ final class IncenseScene: RenderedStage {
             built = nil
             return
         }
-        // 火线移动不到 0.2 毫米时画面看不出变化，不重做。
-        if let built, built.burning == state.isBurning, abs(built.progress - p) * path.length < 0.0002 { return }
+        // 光晕每帧都跟着走，底下的火线一小步一小步地挪，看上去才是连着的。
+        let tip = path.point(at: p)
+        ember.position = [tip.x, 0.0030, tip.y]
+        // 火线移动不到 0.4 毫米（屏幕上不到两个像素）时看不出变化，不重做：重做一次，整个场景也要重画一次。
+        if let built, built.burning == state.isBurning, abs(built.progress - p) * path.length < 0.0004 { return }
         let relight = built?.burning != state.isBurning
         built = (p, state.isBurning)
         isChanged = true
@@ -608,8 +605,6 @@ final class IncenseScene: RenderedStage {
             }
             zone.isEnabled = true
         }
-        let tip = path.point(at: p)
-        ember.position = [tip.x, 0.0030, tip.y]
     }
 
     /// 上一炉留下的香篆：香箸拨到哪里，哪里就散进灰里。
@@ -638,24 +633,7 @@ final class IncenseScene: RenderedStage {
         point.attenuationRadius = 0.055
         glowLight.components.set(point)
         ember.addChild(glowLight)
-
-        halo.components.set(ModelComponent(mesh: .generatePlane(width: 0.034, height: 0.034), materials: [assets.halo()]))
-        halo.components.set(BillboardComponent())
-        halo.position.y = 0.0015
-        glow.addChild(halo)
-        glow.addChild(SceneEffects.sparks())
         incense.addChild(ember)
-
-        for (life, width, seed, opacity): (Float, Float, Float, Float) in [
-            (4.6, 0.0125, 0.3, 0.62), (4.0, 0.0080, 4.1, 0.46),
-            // 最后一层又宽又淡，是散开的余烟，衬在两缕后面。
-            (5.2, 0.0230, 7.7, 0.20),
-        ] {
-            let tint = UIColor(red: 0.60, green: 0.61, blue: 0.64, alpha: 1)
-            let ribbon = SmokeRibbon(material: assets.overlay("smoke", tint: tint, opacity: opacity), lifetime: life, width: width, seed: seed)
-            smoke.append(ribbon)
-            air.addChild(ribbon.entity)
-        }
     }
 
     /// 每帧调用：火线缓缓前移、火光跳动、烟上升。
@@ -667,7 +645,6 @@ final class IncenseScene: RenderedStage {
             refresh(animated: true)
         }
         let dt = min(dt, 0.1)
-        clock += dt
         sinceTap += dt
         sinceChange += dt
         table.frame(dt)
@@ -691,19 +668,15 @@ final class IncenseScene: RenderedStage {
             let target = Float(min(max(state.burnProgress, 0), 1))
             shownProgress += (target - shownProgress) * min(dt * 1.6, 1)
             showIncense()
-
-            // 几个不同频率的正弦叠起来，看上去像不规则的呼吸。
-            let wobble = 0.5 * sin(clock * 2.3) + 0.3 * sin(clock * 5.1 + 1.7) + 0.2 * sin(clock * 11.3 + 0.4)
-            halo.scale = SIMD3(repeating: 1 + 0.10 * wobble)
         }
-        glow.isEnabled = ember.isEnabled
-        glow.position = ember.position(relativeTo: nil)
+        air.fire = ember.isEnabled ? ember.position(relativeTo: nil) : nil
+        air.step(dt)
         // 点香时烟从线香的火头上起，点着后换到香篆上。
         let tip = state.isBurning ? nil : bench.stickTip
         let source = (tip ?? ember).position(relativeTo: nil)
-        for (i, s) in smoke.enumerated() {
+        for (i, s) in air.smoke.enumerated() {
             s.isEmitting = tip != nil && i == 0 || state.isBurning && state.showsIncense
-            s.step(dt, source: source + [0, 0.0006, 0], eye: camera.position)
+            s.step(dt, source: source + [0, 0.0006, 0])
         }
     }
 
