@@ -31,7 +31,7 @@ enum MoldModel {
         guard ready[pattern] == nil else { return }
         let task = working[pattern] ?? Task.detached(priority: .userInitiated) {
             let (plate, rim) = outlines(pattern)
-            async let a = bake(plate, depth: thickness, chamfer: 0.00028)
+            async let a = bake(plate, depth: thickness, chamfer: 0.00028, crown: BlenderTrial.isOn ? 0.06 : 0)
             async let b = bake(rim, depth: borderHeight, chamfer: 0.0006)
             return await Meshes(plate: a, rim: b)
         }
@@ -78,9 +78,11 @@ enum MoldModel {
             material.clearcoatRoughness = 0.3
         }
         // 乌铜的立边和提柄镶银，黑板子才有个轮廓。
-        let trim = pattern.metal == .black ? assets.surface("brass", tint: ToolKit.silverTint, usesColorMap: false, metallic: 1, roughness: 0.85, tile: [9, 9]) : material
+        var trim = pattern.metal == .black ? assets.surface("brass", tint: ToolKit.silverTint, usesColorMap: false, metallic: 1, roughness: 0.85, tile: [9, 9]) : material
+        if let kit = assets.trial?.kit, let a = kit.plate(pattern.metal, isTrim: false), let b = kit.plate(pattern.metal, isTrim: true) { (material, trim) = (a, b) }
 
         let mold = Entity()
+        if assets.trial?.kit.satin != nil { mold.name = BlenderKit.name }
         if let meshes = ready[pattern] {
             if let plate = meshes.plate { mold.addChild(place(plate, material)) }
             if let rim = meshes.rim { mold.addChild(place(rim, trim)) }
@@ -90,7 +92,8 @@ enum MoldModel {
             mold.addChild(extrude(rim, depth: borderHeight, chamfer: 0.0006, trim))
         }
 
-        let grip = post(height: 0.026 + pattern.diameter * 0.07, pattern.metal, trim, assets)
+        let height = 0.026 + pattern.diameter * 0.07
+        let grip = assets.trial?.kit.grip(pattern.metal, height: height * 1.01) ?? post(height: height, pattern.metal, trim, assets)
         grip.position.y = thickness
         mold.addChild(grip)
         return (mold, grip)
@@ -183,7 +186,8 @@ enum MoldModel {
                 }
                 if let normals { part.normals = MeshBuffers.Normals(normals) }
                 part.textureCoordinates = MeshBuffers.TextureCoordinates(part.positions.enumerated().map { i, p in
-                    // 竖直的面加上高度，免得拉成条纹。
+                    // 竖直的面加上高度，免得拉成条纹。加在朝外的方向上，斜着的槽壁也不会挤成一条线。
+                    if crown > 0, let n = normals?[i], abs(n.z) < 0.5 { return SIMD2(p.x + n.x * p.z, p.y + n.y * p.z) / 1000 }
                     let steep = normals.map { 1 - abs($0[i].z) } ?? 0
                     return SIMD2(p.x + p.z * steep, p.y + p.z * steep) / 1000
                 })
@@ -243,6 +247,7 @@ enum TamperModel {
     private static let tail = SIMD3<Float>(0.158, 0.066, 0)
 
     static func make(_ style: TamperStyle, assets: SceneAssets) -> Entity {
+        if let made = assets.trial?.kit.make("tamper_\(style.rawValue)") { return made }
         let brass = assets.surface("brass", metallic: 1, tile: [1, 1])
         let tool = Entity()
         switch style {
@@ -414,6 +419,7 @@ enum TamperModel {
     /// 搁子：托住柄尾的小束腰座。原点在底面中心，要放在柄的 `restX` 处。
     static let restX: Float = -0.052
     static func stand(assets: SceneAssets) -> Entity {
+        if let made = assets.trial?.kit.make("tamper_stand") { return made }
         let profile: [SIMD2<Float>] = [
             [0, 0], [0.0098, 0], [0.0106, 0.0010], [0.0100, 0.0024], [0.0070, 0.0050], [0.0050, 0.0085],
             [0.0054, 0.0125], [0.0076, 0.0155], [0.0084, 0.0170], [0.0078, 0.0182], [0.0050, 0.0176], [0, 0.0170],

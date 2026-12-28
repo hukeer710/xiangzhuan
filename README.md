@@ -36,7 +36,7 @@ Once you have burned three seals made by hand, you can skip ahead and just light
 |---|---|
 | You stay in the app | The screen stays on and the ember follows the seal |
 | You lock your phone | It keeps burning, with a countdown on the Lock Screen and in the Dynamic Island |
-| You switch to another app | You get a warning and 10 seconds to come back |
+| You switch to another app | You get a warning and 15 seconds to come back |
 | You stay away longer | The incense goes out, and the session does not count |
 
 Locking only works this way if your iPhone has a passcode. Without one, iOS gives the app no way to tell locking from leaving.

@@ -41,7 +41,19 @@ struct CollectionView: View {
         }
         .tint(.brass)
         .onAppear { ringed = ringed ?? focus.loadout[category].id }
-        .task(id: ringed) { await MoldModel.prepare(around: ringed, in: items) }
+        .task(id: ringed) {
+            await MoldModel.prepare(around: ringed, in: items)
+            let trial = await focus.scene.loadAssets().trial
+            await trial?.prepare(around: ringed, in: items)
+            await trial?.kit.prepare(around: ringed, in: items)
+        }
+        .onDisappear {
+            Task {
+                let trial = await focus.scene.loadAssets().trial
+                trial?.finishBrowsing()
+                trial?.kit.finishBrowsing()
+            }
+        }
         .task(id: shown) {
             // 停稳了再换桌上的，一路滑过去的不用一件件做出来。
             try? await Task.sleep(for: .milliseconds(placed == nil ? 0 : 180))

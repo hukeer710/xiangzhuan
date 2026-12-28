@@ -79,26 +79,26 @@ struct LeavingTests {
     @Test func 宽限期内回来继续燃烧且不扣时间() {
         var s = burningSession()
         s.didLeave(at: at(5 * minute))
-        #expect(s.graceRemaining(at: at(5 * minute + 3)) == 7)
+        #expect(s.graceRemaining(at: at(5 * minute + 3)) == 12)
         s.didReturn(at: at(5 * minute + 9))
         #expect(s.phase == .burning(startedAt: t0, endsAt: at(25 * minute)))
     }
 
-    @Test func 正好10秒回来不算超时() {
+    @Test func 正好15秒回来不算超时() {
         var s = burningSession()
         s.didLeave(at: at(5 * minute))
-        s.didReturn(at: at(5 * minute + 10))
+        s.didReturn(at: at(5 * minute + 15))
         #expect(s.result == nil)
     }
 
-    @Test func 超过10秒回来香熄灭() {
+    @Test func 超过15秒回来香熄灭() {
         var s = burningSession()
         s.didLeave(at: at(5 * minute))
-        s.didReturn(at: at(5 * minute + 11))
+        s.didReturn(at: at(5 * minute + 16))
         #expect(s.result?.outcome == .extinguished)
         // 熄灭时间记在宽限期用完的那一刻，不是回来的时刻。
-        #expect(s.result?.endedAt == at(5 * minute + 10))
-        #expect(s.progress(at: at(30 * minute)) == (5 * minute + 10) / (25 * minute))
+        #expect(s.result?.endedAt == at(5 * minute + 15))
+        #expect(s.progress(at: at(30 * minute)) == (5 * minute + 15) / (25 * minute))
     }
 
     @Test func 离开很久之后回来也是熄灭而不是完成() {
@@ -154,7 +154,7 @@ struct LeavingTests {
     @Test func 切走超过宽限期才锁屏_信号晚到仍然熄灭() {
         var s = burningSession()
         s.didLeave(at: at(5 * minute))
-        s.didLock(at: at(5 * minute + 22), signalDelay: 10.3)
+        s.didLock(at: at(5 * minute + 26), signalDelay: 10.3)
         #expect(s.result?.outcome == .extinguished)
     }
 

@@ -93,6 +93,7 @@ enum ToolKit {
 
     /// 一双箸，尖朝下，杆沿 +y。
     static func chopsticks(_ style: ChopsticksStyle, assets: SceneAssets) -> Entity {
+        if let made = assets.trial?.kit.make("chopsticks_\(style.rawValue)") { return made }
         let pair = Entity()
         let half = simd_length(AshBed.chopstickTips[0]) * style.spread
         let metal = style == .chain ? silver(assets) : brass(assets, 0.9)
@@ -204,7 +205,8 @@ enum ToolKit {
 
     /// 羽尖在原点，杆沿 +y，正面朝 +z。
     static func feather(_ style: FeatherStyle, assets: SceneAssets) -> Entity {
-        switch style {
+        if let made = assets.trial?.kit.make("feather_\(style.rawValue)") { return made }
+        return switch style {
         case .goose: plume(length: 0.128, half: 0.0165, vaneEnd: 0.80, quillFrom: 0.03, material: assets.feather(), assets: assets)
         case .peacock: plume(length: 0.158, half: 0.0255, vaneEnd: 0.72, quillFrom: 0.21, material: assets.feather("peacock"), assets: assets)
         case .crane: plume(length: 0.140, half: 0.0165, vaneEnd: 0.82, quillFrom: 0.03, material: assets.feather("crane"), assets: assets)
@@ -432,6 +434,11 @@ enum ToolKit {
         let heap = ModelEntity()
         if let mesh = mound.resource() { heap.model = ModelComponent(mesh: mesh, materials: []) }
         heap.position.y = 0.0036 * size.y
+        if let made = assets.trial?.kit.make("spoon_\(style.rawValue)") {
+            // 匙和柄换成烘好的，匙里那撮粉照旧。
+            for old in Array(spoon.children) { old.removeFromParent() }
+            spoon.addChild(made)
+        }
         spoon.addChild(heap)
         return (spoon, heap)
     }
@@ -443,6 +450,7 @@ enum ToolKit {
 
     /// 香铲：铲口的中点在原点，铲面沿 +x 斜着往上，接一根细柄。
     static func shovel(_ style: ShovelStyle, assets: SceneAssets) -> Entity {
+        if let made = assets.trial?.kit.make("shovel_\(style.rawValue)") { return made }
         let shovel = Entity()
         let w = CGFloat(style.halfWidth) * 1000
         // 俯视的铲面（毫米），先画 y > 0 的半边，再对称过去。

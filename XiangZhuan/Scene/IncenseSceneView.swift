@@ -44,6 +44,9 @@ struct IncenseSceneView: View {
                 scene.replaceCenser(with: censer)
             }
             await scene.waitUntilVisible()
+            #if DEBUG
+            scene.dumpIfAsked()
+            #endif
             onReady()
         }
         // 桌面尽头以外是黑的。

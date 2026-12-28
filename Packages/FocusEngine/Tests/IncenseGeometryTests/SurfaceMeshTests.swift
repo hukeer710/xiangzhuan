@@ -92,6 +92,18 @@ struct RidgeMeshTests {
 }
 
 extension RidgeMeshTests {
+    @Test func 细做的粉脊也接得上也不越界() {
+        let fine = RidgeMesh.Shape(width: 0.0046, height: 0.003, roughness: 1, crumbs: 0.3, isFine: true)
+        let whole = RidgeMesh(path: path, shape: fine)
+        #expect(whole.surface.indices.allSatisfy { Int($0) < whole.surface.positions.count })
+        #expect(whole.surface.positions.map(\.y).max()! < 0.0045)
+        #expect(whole.surface.positions.allSatisfy { max(abs($0.x), abs($0.z)) < 0.067 })
+        #expect(whole.surface.normals.allSatisfy { $0.x.isFinite && $0.y >= 0 })
+        let part = RidgeMesh(path: path, range: 0.4...0.42, shape: fine, textureLength: nil)
+        let first = part.surface.positions[12]
+        #expect(whole.surface.positions.map { simd_distance($0, first) }.min()! < 0.0008)
+    }
+
     @Test func 往大取和往小取之间不留缝() {
         let m = RidgeMesh(path: path, shape: shape)
         for i in 1..<50 {

@@ -101,6 +101,8 @@ enum CenserModels {
         _ name: String, _ style: CenserStyle, _ assets: SceneAssets, size: SIMD2<Int>, repeats: SIMD2<Float>, tile: String? = nil,
         shape: (_ reach: Float) -> (ShapeWear, [Weathering.Joint])
     ) -> PhysicallyBasedMaterial {
+        // 试验时用烘好的皮，不用现算。
+        if let baked = assets.trial?[style]?.skins[name] { return baked }
         let skin = skin(style)
         var m = assets.aged("\(style.rawValue).\(name)", {
             let (wear, joints) = shape(skin.reach)
@@ -158,12 +160,13 @@ enum CenserModels {
         }
         for sign: Float in [-1, 1] {
             // 桥耳：两头粗、中间平的一道拱，坐在口沿上，微微外撇。
+            let (sign, turn) = pair(sign, .qiaoer, assets)
             let arch = (0...40).map { i -> SIMD3<Float> in
                 let a = Float(i) / 40 * .pi
                 let up = pow(sin(a), 0.42) * 0.0300
                 return [sign * (0.1090 + up * 0.20), 0.0140 + up, cos(a) * 0.0290 * (1 - 0.12 * sin(a))]
             }
-            tube(censer, "ear", arch, side: [1, 0, 0], .qiaoer, assets, rubbed: 0.45, buried: 0.012) { t in
+            tube(censer, "ear", arch, side: [1, 0, 0], .qiaoer, assets, rubbed: 0.45, buried: 0.012, turn: turn) { t in
                 let thick = 1 - 0.22 * sin(t * .pi)
                 return [0.0068 * thick, 0.0066 * thick]
             }
@@ -187,6 +190,8 @@ enum CenserModels {
             leg(censer, [
                 [0.0030, -0.0288], [0.0072, -0.0286], [0.0090, -0.0262], [0.0104, -0.0200], [0.0145, -0.0090], [0.0220, 0.0030], [0.0300, 0.0150], [0.0330, 0.0230],
             ], at: 0.0745, index: i, height: 0.0288, .li, assets)
+            // 试验时筋是釉面自己鼓起来的，画在炉腹和足的贴图里。
+            if assets.trial?[.li] != nil { continue }
             let a = legAngle(i), out = SIMD3<Float>(cos(a), 0, sin(a))
             // 出筋：从肩一直走到足尖。
             let rib: [SIMD2<Float>] = SurfaceMesh.smoothProfile([
@@ -229,7 +234,7 @@ enum CenserModels {
         censer.addChild(turned("seat", [
             [0.0800, -0.0806], [0.0935, -0.0819], [0.0965, -0.0806], [0.0962, -0.0780], [0.0925, -0.0765], [0.0895, -0.0740], [0.0900, -0.0712],
             [0.0940, -0.0694], [0.0950, -0.0676], [0.0930, -0.0664], [0.0800, -0.0662],
-        ], .qiaoer, assets, buriedEnd: 0.016))
+        ], assets.trial?[.youer] == nil ? .qiaoer : .youer, assets, buriedEnd: 0.016))
         censer.addChild(turned("body", [
             [0.0740, -0.0668], [0.0775, -0.0662], [0.0780, -0.0630], [0.0800, -0.0600], [0.0940, -0.0520], [0.1070, -0.0380], [0.1120, -0.0220],
             [0.1100, -0.0080], [0.1045, 0.0010], [0.1026, 0.0060],
@@ -237,8 +242,9 @@ enum CenserModels {
         ], .youer, assets, joints: [Float(0), .pi].flatMap { [.init(angle: $0, point: [0.1030, 0.0040], size: 0.0085), .init(angle: $0, point: [0.1110, -0.0240], size: 0.0075)] }))
         for sign: Float in [-1, 1] {
             // 从颈上探出去，绕一个扁圆，尾巴收回腹上，末端再往外一翘。
+            let (sign, turn) = pair(sign, .youer, assets)
             let line = curve([[0.1046, 0.0044], [0.1140, 0.0096], [0.1245, 0.0060], [0.1275, -0.0060], [0.1235, -0.0180], [0.1135, -0.0245], [0.1100, -0.0240]], sign)
-            tube(censer, "ear", line, side: [0, 0, 1], .youer, assets, rubbed: 0.5, buried: 0.009) { t in
+            tube(censer, "ear", line, side: [0, 0, 1], .youer, assets, rubbed: 0.5, buried: 0.009, turn: turn) { t in
                 let w = 0.0056 - 0.0018 * sin(t * .pi)
                 return [w * 1.25, w * 0.8]
             }
@@ -250,6 +256,7 @@ enum CenserModels {
         // 花纹集中在看得见的上腹，底下露出的半截正好成了另一圈边饰。
         var body = assets.surface("gilt", metallic: 1)
         body.textureCoordinateTransform = .init(offset: [0, -0.4], scale: [7, 1.4])
+        if let baked = assets.trial?[.gilt]?.skins["body"] { body = baked }
 
         censer.addChild(turned("base", [[0, -0.0630], [0.0560, -0.0628]], .gilt, assets))
         add(censer, [[0.0560, -0.0628], [0.0800, -0.0575], [0.0990, -0.0440], [0.1110, -0.0290], [0.1130, -0.0150], [0.1075, -0.0030]], body)
@@ -262,8 +269,9 @@ enum CenserModels {
                 at: 0.076, index: i, height: 0.0235, .gilt, assets)
         }
         for sign: Float in [-1, 1] {
+            let (sign, turn) = pair(sign, .gilt, assets)
             let line = curve([[0.1010, -0.0040], [0.1160, -0.0010], [0.1225, 0.0090], [0.1215, 0.0260], [0.1230, 0.0430], [0.1320, 0.0520]], sign)
-            tube(censer, "ear", line, side: [0, 0, 1], .gilt, assets, rubbed: 0.3, buried: 0.014) { t in [0.0150 - 0.0045 * sin(t * .pi), 0.0042 - 0.0008 * t] }
+            tube(censer, "ear", line, side: [0, 0, 1], .gilt, assets, rubbed: 0.3, buried: 0.014, turn: turn) { t in [0.0150 - 0.0045 * sin(t * .pi), 0.0042 - 0.0008 * t] }
         }
     }
 
@@ -313,6 +321,13 @@ enum CenserModels {
         }
     }
 
+    /// 试验时两只耳共用一张贴图：左边那只照右边的做，再转半圈过去。
+    private static func pair(_ sign: Float, _ style: CenserStyle, _ assets: SceneAssets) -> (sign: Float, turn: simd_quatf) {
+        let still = simd_quatf(angle: 0, axis: [0, 1, 0])
+        guard assets.trial?[style] != nil else { return (sign, still) }
+        return (1, sign > 0 ? still : simd_quatf(angle: .pi, axis: [0, 1, 0]))
+    }
+
     /// 侧面看的耳朵曲线（离中心的距离, 高度），`sign` 决定在左还是在右。
     private static func curve(_ points: [SIMD2<Float>], _ sign: Float) -> [SIMD3<Float>] {
         SurfaceMesh.smoothProfile(points, subdivisions: 9).map { [sign * $0.x, $0.y, 0] }
@@ -323,6 +338,8 @@ enum CenserModels {
         let leg = turned("leg", profile, style, assets, buriedEnd: 0.024, segments: 64)
         let a = legAngle(index)
         leg.position = [cos(a) * radius, Studio.plateY + height, sin(a) * radius]
+        // 三只足共用一张贴图，各自转到同一面朝外。足是车出来的，转了形状不变。
+        if assets.trial?[style] != nil { leg.orientation = simd_quatf(angle: .pi / 2 - a, axis: [0, 1, 0]) }
         parent.addChild(leg)
     }
 
@@ -332,7 +349,7 @@ enum CenserModels {
     ///   - buried: 两头埋在炉身里的那一截，附近会积垢。
     private static func tube(
         _ parent: Entity, _ name: String, _ line: [SIMD3<Float>], side: SIMD3<Float>, _ style: CenserStyle, _ assets: SceneAssets,
-        rubbed: Float, buried: Float, radii: (Float) -> SIMD2<Float>
+        rubbed: Float, buried: Float, turn: simd_quatf = simd_quatf(angle: 0, axis: [0, 1, 0]), radii: (Float) -> SIMD2<Float>
     ) {
         var surface = SurfaceMesh.tube(along: line, side: side, segments: 36, radii: radii)
         // 贴图单独算，正好铺满整根。
@@ -340,12 +357,14 @@ enum CenserModels {
         surface.uvs = surface.uvs.map { [$0.x, $0.y / top] }
         guard let mesh = surface.resource(name: name) else { return }
         let length = zip(line, line.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }, girth = radii(0.5).max()
-        parent.addChild(ModelEntity(mesh: mesh, materials: [material(name, style, assets, size: [256, 512], repeats: [1, length / 0.13]) { reach in
+        let model = ModelEntity(mesh: mesh, materials: [material(name, style, assets, size: [256, 512], repeats: [1, length / 0.13]) { reach in
             var wear = ShapeWear(profile: [[girth, 0], [girth, length]], reach: reach)
             wear.raise(to: rubbed)
             if buried > 0 { wear.bury(start: true, end: true, reach: buried) }
             return (wear, [])
-        }]))
+        }])
+        model.orientation = turn
+        parent.addChild(model)
     }
 
     private static func add(_ parent: Entity, _ profile: [SIMD2<Float>], _ material: PhysicallyBasedMaterial, lobes: ((Float, Float) -> Float)? = nil) {
@@ -366,6 +385,10 @@ enum TurntableModel {
 
     /// 返回（转的盘面, 不动的盘座）。
     static func make(_ style: TurntableStyle, assets: SceneAssets) -> (plate: Entity, base: Entity) {
+        if let kit = assets.trial?.kit, let plate = kit.make("turntable_\(style.rawValue)", "plate"), let base = kit.make("turntable_\(style.rawValue)", "base") {
+            if style == .lotus { rain(on: plate, assets) }
+            return (plate, base)
+        }
         let top = Studio.plateY, desk = Studio.deskY, r = radius
         let plate = Entity(), base = Entity()
         func add(_ parent: Entity, _ profile: [SIMD2<Float>], _ m: PhysicallyBasedMaterial, lobes: ((Float, Float) -> Float)? = nil) {
@@ -472,15 +495,16 @@ enum TurntableModel {
         return (plate, base)
     }
 
+    /// 荷叶的起伏：炉足以内是平的，越靠边越大。叶边有深有浅，不是一样的波。
+    private static func wave(_ x: Float, _ z: Float) -> (lift: Float, stretch: Float) {
+        let far = min(max((simd_length(SIMD2(x, z)) - 0.098) / (radius - 0.098), 0), 1), t = far * far * (3 - 2 * far), a = atan2(z, x)
+        let ruffle = 0.55 * sin(7 * a + 0.6) + 0.30 * sin(11 * a + 2.1) + 0.15 * sin(4 * a)
+        return (t * (0.0012 + 0.0026 * ruffle), 1 + t * (0.010 * sin(7 * a + 1.9) + 0.006 * sin(11 * a)))
+    }
+
     /// 一张青瓷荷叶：叶边高高低低，叶上留着雨珠。
     private static func lotus(_ plate: Entity, _ base: Entity, _ assets: SceneAssets) {
         let top = Studio.plateY, desk = Studio.deskY, r = radius
-        /// 炉足以内是平的，越靠边起伏越大。叶边有深有浅，不是一样的波。
-        func wave(_ x: Float, _ z: Float) -> (lift: Float, stretch: Float) {
-            let far = min(max((simd_length(SIMD2(x, z)) - 0.098) / (r - 0.098), 0), 1), t = far * far * (3 - 2 * far), a = atan2(z, x)
-            let ruffle = 0.55 * sin(7 * a + 0.6) + 0.30 * sin(11 * a + 2.1) + 0.15 * sin(4 * a)
-            return (t * (0.0012 + 0.0026 * ruffle), 1 + t * (0.010 * sin(7 * a + 1.9) + 0.006 * sin(11 * a)))
-        }
         func ruffled(_ mesh: SurfaceMesh, at height: Float) -> SurfaceMesh {
             var mesh = mesh
             for i in mesh.positions.indices {
@@ -504,7 +528,15 @@ enum TurntableModel {
         if let mesh = ruffled(.lathe(profile: edge, segments: 240), at: top).resource(name: "leaf") {
             plate.addChild(ModelEntity(mesh: mesh, materials: [under]))
         }
-        // 雨珠：十二颗，一格一颗，转起来看得见；离边有远有近，大小不一。
+        rain(on: plate, assets)
+        // 盘座：一圈青釉的矮足。
+        let foot = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile([[r - 0.030, desk], [r - 0.0215, desk + 0.0003], [r - 0.0195, desk + 0.0018], [r - 0.0215, desk + 0.0034], [r - 0.032, desk + 0.0046], [r - 0.036, desk + 0.0070]], subdivisions: 5), segments: 192)
+        if let mesh = foot.resource(name: "turntable") { base.addChild(ModelEntity(mesh: mesh, materials: [under])) }
+    }
+
+    /// 雨珠：十二颗，一格一颗，转起来看得见；离边有远有近，大小不一。水是透明的，烘不进贴图，一直由这里画。
+    private static func rain(on plate: Entity, _ assets: SceneAssets) {
+        let top = Studio.plateY, r = radius
         var water = assets.plain(UIColor(red: 0.80, green: 0.92, blue: 0.88, alpha: 1), roughness: 0.06)
         water.blending = .transparent(opacity: 0.26)
         water.clearcoat = 1.0
@@ -517,9 +549,9 @@ enum TurntableModel {
             place.columns.3 = [p.x, top + wave(p.x, p.y).lift, p.y, 1]
             drops.append(.lathe(profile: SurfaceMesh.smoothProfile([[size * 0.90, 0], [size, size * 0.26], [size * 0.80, size * 0.66], [size * 0.42, size * 0.88], [0, size * 0.94]], subdivisions: 5), segments: 28), transform: place)
         }
-        if let mesh = drops.resource(name: "drops") { plate.addChild(ModelEntity(mesh: mesh, materials: [water])) }
-        // 盘座：一圈青釉的矮足。
-        let foot = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile([[r - 0.030, desk], [r - 0.0215, desk + 0.0003], [r - 0.0195, desk + 0.0018], [r - 0.0215, desk + 0.0034], [r - 0.032, desk + 0.0046], [r - 0.036, desk + 0.0070]], subdivisions: 5), segments: 192)
-        if let mesh = foot.resource(name: "turntable") { base.addChild(ModelEntity(mesh: mesh, materials: [under])) }
+        guard let mesh = drops.resource(name: "drops") else { return }
+        let rain = ModelEntity(mesh: mesh, materials: [water])
+        rain.name = "drops"
+        plate.addChild(rain)
     }
 }

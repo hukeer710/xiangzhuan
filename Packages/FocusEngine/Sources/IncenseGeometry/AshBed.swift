@@ -9,9 +9,9 @@ public struct AshBed: Sendable {
     static let workRadius: Float = 0.097
     public static let pressedLevel: Float = -0.0005
     static let highest: Float = 0.0125
-    /// 拨松、压平到这个比例就算做完，边角不用抠。
-    public static let looseEnough: Float = 0.90
-    public static let flatEnough: Float = 0.92
+    /// 拨松、压平到这个比例就算做完。看着还有没弄到的地方，进度条就不能满；只有零星几格不用抠。
+    public static let looseEnough: Float = 0.94
+    public static let flatEnough: Float = 0.965
 
     public let grid = FieldGrid(size: 170, half: AshBed.radius + 0.001)
     public private(set) var heights: [Float]
@@ -199,7 +199,11 @@ public struct AshBed: Sendable {
         }
 
         /// 整个灰面大约要转几圈。
-        public var turns: Float { farthest / pitch + 1.35 }
+        public var turns: Float {
+            // 圆片最后要贴着炉壁再走一圈；扇面到头了还要收回来补中间。
+            let extra: Float = if case .fan = self { 2.3 } else { 1.95 }
+            return farthest / pitch + extra
+        }
     }
 
     /// 灰押压一下。`angle` 是手在灰面上的方向（从 +x 转向 +z），`reach` 是手离炉心多远：
@@ -297,6 +301,8 @@ public struct PressingHand: Sendable {
     /// 最里面还松着的一圈在哪儿；隔一会儿才重新找一次。
     private var target: Float = 0
     private var untilLook: Float = 0
+    /// 扇面送到炉壁了，正往回收，补中间漏掉的。
+    private var isReturning = false
 
     public init() {}
 
@@ -312,7 +318,11 @@ public struct PressingHand: Sendable {
             }
             // 里圈还松着就回头补，否则跟着转动往外送。
             let lead: Float = if case let .disc(radius) = blade { radius * 0.55 } else { 0 }
-            let goal: Float = if case .fan = blade { reach + 1 } else { target + lead }
+            let goal: Float
+            if case .fan = blade {
+                if reach >= blade.farthest { isReturning = true } else if reach <= 0 { isReturning = false }
+                goal = isReturning ? 0 : blade.farthest
+            } else { goal = target + lead }
             let pace = blade.pitch / (2 * .pi) * abs(each)
             reach += min(max(goal - reach, -pace * 2), pace)
             reach = min(max(reach, 0), blade.farthest)

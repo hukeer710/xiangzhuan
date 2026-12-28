@@ -14,6 +14,8 @@ final class ItemStage: RenderedStage {
     private let pose = Entity()
     private let spinner = Entity()
     private let ibl = Entity()
+    /// 照金属用的，见 `BlenderTrial.bright`。
+    private let shine = Entity()
     private let lamp = Entity()
     private var desk = Entity()
     private var assets: SceneAssets?
@@ -30,6 +32,8 @@ final class ItemStage: RenderedStage {
     private var half = SIMD3<Float>()
     /// 刚摆上来时还差多少角度没转到位。
     private var settling: Float = 0
+    /// 换了一件，还没摆上来。
+    private var isNew = false
     var reducesMotion = false
     /// 画面有变化、需要重画时调用。
     var onChange: () -> Void = {}
@@ -58,6 +62,12 @@ final class ItemStage: RenderedStage {
             ibl.components.set(around)
         }
         root.addChild(ibl)
+        if let trial = assets.trial {
+            var around = ImageBasedLightComponent(source: .single(trial.bright), intensityExponent: 0.2)
+            around.inheritsRotation = true
+            shine.components.set(around)
+            ibl.addChild(shine)
+        }
         var light = SpotLightComponent(
             color: UIColor(red: 1, green: 0.90, blue: 0.78, alpha: 1),
             intensity: 6200, innerAngleInDegrees: 16, outerAngleInDegrees: 40, attenuationRadius: 4
@@ -81,8 +91,7 @@ final class ItemStage: RenderedStage {
         if let shown, shown.item == item, item.category != .incense || shown.loadout == loadout { return }
         if shown?.item.category != item.category || item.category == .incense { built = [:] }
         shown = (item, loadout)
-        (angle, tip) = (0, 0)
-        settling = reducesMotion ? 0 : -0.5
+        isNew = true
         place(item, loadout)
     }
 
@@ -123,11 +132,33 @@ final class ItemStage: RenderedStage {
             }
             return
         }
+        if let trial = assets.trial, item.category == .censer || item.category == .incense {
+            var worn = loadout
+            worn.equip(item)
+            let style = SceneLook(worn).censer
+            if !trial.isReady(style) {
+                Task {
+                    await trial.prepare(style)
+                    if let shown, shown.item == item { place(item, shown.loadout) }
+                }
+                return
+            }
+        }
+        if let kit = assets.trial?.kit, case let ids = BlenderKit.ids(item), !kit.isReady(ids) {
+            Task {
+                await kit.prepare(ids)
+                if let shown, shown.item == item { place(item, shown.loadout) }
+            }
+            return
+        }
         let model = built[item.id] ?? Self.make(item, loadout, assets)
         built[item.id] = model
         for old in Array(spinner.children) { old.removeFromParent() }
         spinner.addChild(model)
         Studio.receiveEnvironment(model, from: ibl)
+        if assets.trial != nil { BlenderKit.receiveEnvironment(model, from: shine) }
+        // 真的摆上来了才开始转：东西要是还在准备，转的就是上一件。
+        if isNew { (isNew, angle, tip, settling) = (false, 0, 0, reducesMotion ? 0 : -0.5) }
         fit()
     }
 
@@ -147,6 +178,12 @@ final class ItemStage: RenderedStage {
             model.addChild(ash(assets))
             let t = look.powder.tint
             let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
+            if let trial = assets.trial {
+                let shape = RidgeMesh.Shape(width: look.mold.strokeWidth, height: 0.0025, roughness: 1, crumbs: 0.34, seed: 1, isFine: true)
+                model.addChild(IncenseStrip(path: look.mold.path, shape: shape, step: 0.0004, material: BlenderTrial.tinted(trial.powder, tint),
+                                            skirts: [trial.shadeSkirt(), trial.dustSkirt(tint)]).entity)
+                break
+            }
             let shape = RidgeMesh.Shape(width: look.mold.strokeWidth, height: 0.0029, roughness: 1, crumbs: 0.34, seed: 1)
             if let mesh = RidgeMesh(path: look.mold.path, shape: shape).surface.resource(name: "powder") {
                 model.addChild(ModelEntity(mesh: mesh, materials: [assets.dust("powder", tint: tint)]))
@@ -170,7 +207,7 @@ final class ItemStage: RenderedStage {
     private static func ash(_ assets: SceneAssets, radius: Float = AshBed.radius) -> Entity {
         let flat = SurfaceMesh.disc(radius: radius, rings: 48, segments: 160) { radius < AshBed.radius ? 0 : AshBed.creep($0) }
         guard let mesh = flat.resource(name: "ash") else { return Entity() }
-        return ModelEntity(mesh: mesh, materials: [assets.dust("ash")])
+        return ModelEntity(mesh: mesh, materials: [assets.trial?.ash ?? assets.dust("ash")])
     }
 
     // MARK: - 摆姿势

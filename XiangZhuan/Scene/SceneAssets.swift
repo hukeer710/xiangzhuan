@@ -13,6 +13,10 @@ final class SceneAssets {
     private var weathered: [(key: String, material: PhysicallyBasedMaterial)] = []
     private var rasters: [String: Raster] = [:]
     let environment: EnvironmentResource?
+    /// 印章页、印章照片用的光。试验版把书案的环境光换暗了，印章要一直明亮，所以单独留着。
+    let studio: EnvironmentResource?
+    /// 试验：用 Blender 烘出来的铜炉和屋子（启动参数 `-blenderTrial 1`）。没打开时是空的。
+    let trial: BlenderTrial?
     /// 叠加发光用的材质程序：火点的光晕只会让画面变亮，不会遮住东西。
     private let additive: UnlitMaterial.Program
 
@@ -30,14 +34,20 @@ final class SceneAssets {
         "crane_normal", "pheasant_normal", "enamel_normal", "leaf_normal", "xuan_normal", "paste_normal",
     ]
     private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal", "paste_rough"]
-    private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
+    private static let alphas = ["contact", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
 
     init() async {
         var descriptor = UnlitMaterial.Program.Descriptor()
         descriptor.blendMode = .add
         additive = await UnlitMaterial.Program(descriptor: descriptor)
-        environment = try? await EnvironmentResource(equirectangular: Studio.environmentImage())
-        for name in Self.colors { await load(name, "jpg", .color) }
+        trial = await BlenderTrial(additive: additive)
+        studio = try? await EnvironmentResource(equirectangular: Studio.environmentImage())
+        environment = trial?.soft ?? studio
+        for name in Self.colors {
+            // 试验里烧成的灰更细更白，火线那一段也换成接得上的。
+            let isSeam = trial != nil && name.hasPrefix("ember_") && name != "ember_glow"
+            await load(isSeam ? name + "_fine" : name, "jpg", .color)
+        }
         for name in Self.alphas { await load(name, "png", .color) }
         for name in Self.normals { await load(name, "png", .normal) }
         for name in Self.grays { await load(name, "png", .raw) }
@@ -62,6 +72,11 @@ final class SceneAssets {
         d.tAddressMode = clamp ? .clampToEdge : .repeat
         return .init(resource, sampler: .init(d))
     }
+
+    #if DEBUG
+    /// 这张贴图叫什么。`SceneDump` 用。
+    func name(of texture: TextureResource) -> String? { textures.first { $0.value == texture }?.key ?? trial?.name(of: texture) }
+    #endif
 
     // MARK: - 材质
 
@@ -160,7 +175,7 @@ final class SceneAssets {
     /// 火线经过的一小段。`lit` 为 false 时不发光（香灭了，只剩焦痕）。
     func emberZone(_ powder: PowderStyle, lit: Bool) -> PhysicallyBasedMaterial {
         var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(texture: texture("ember_\(powder.rawValue)", clamp: true))
+        m.baseColor = .init(texture: texture("ember_\(powder.rawValue)\(trial == nil ? "" : "_fine")", clamp: true))
         m.roughness = 1.0
         m.metallic = 0.0
         m.specular = 0.15

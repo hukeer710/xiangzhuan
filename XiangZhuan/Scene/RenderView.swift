@@ -7,13 +7,18 @@ enum RenderPace {
     case lively
     /// 香静静地烧：只有烟在飘，火光在跳。
     case calm
+    /// 工具拿在手里没动，只轻轻地浮着。
+    case resting
     /// 什么都没动，不用画。
     case still
 
     var framesPerSecond: Float {
         switch self {
-        case .lively: 60
-        case .calm, .still: 30
+        // 烟飘得慢，可一秒三十帧还是看得出一顿一顿的。底图不用每帧重画，六十帧还画得过来。
+        case .lively, .calm: 60
+        // 浮得很慢，一帧挪不到半个像素，十五帧就看不出来。手一碰马上回到六十帧。
+        case .resting: 15
+        case .still: 30
         }
     }
 }
@@ -31,9 +36,7 @@ protocol RenderedStage: AnyObject {
     /// 画面的宽高比变了。
     func resized(aspect: Float)
     /// 浮在画面上的烟和火光，单独画一层。没有的话整个场景一起画。
-    var haze: Entity? { get }
-    /// 现在有没有烟和火光。
-    var showsHaze: Bool { get }
+    var haze: Haze? { get }
     /// 除了烟和火光，画面变了没有。问过以后就当作画过了。
     func takeChange() -> Bool
     /// 画完了一帧。
@@ -41,8 +44,7 @@ protocol RenderedStage: AnyObject {
 }
 
 extension RenderedStage {
-    var haze: Entity? { nil }
-    var showsHaze: Bool { false }
+    var haze: Haze? { nil }
     func takeChange() -> Bool { true }
     func drewFrame() {}
 }
@@ -124,6 +126,7 @@ final class RenderView: UIView {
     @objc private func setNeedsFrames() {
         framesLeft = 12
         isBaseFresh = false
+        if pace == .resting { setPace(stage.pace) }
         link?.isPaused = false
     }
 
@@ -138,13 +141,15 @@ final class RenderView: UIView {
         isDrawing = true
         let time = link.timestamp, length = link.duration
         nonisolated(unsafe) let layer = metalLayer
+        // 不能再往后约：画布只有三张，约得太晚都占着，反而一秒掉十几帧。
+        let shown = link.targetTimestamp
         waiting.async { [weak self] in
             nonisolated(unsafe) let drawable = layer.nextDrawable()
-            DispatchQueue.main.async { self?.draw(on: drawable, at: time, length) }
+            DispatchQueue.main.async { self?.draw(on: drawable, at: time, length, shown: shown) }
         }
     }
 
-    private func draw(on drawable: (any CAMetalDrawable)?, at time: CFTimeInterval, _ length: CFTimeInterval) {
+    private func draw(on drawable: (any CAMetalDrawable)?, at time: CFTimeInterval, _ length: CFTimeInterval, shown: CFTimeInterval) {
         // 等的时候可能已经离开屏幕，或者换了大小。
         guard let link, let drawable, drawable.texture.width == Int(metalLayer.drawableSize.width), drawable.texture.height == Int(metalLayer.drawableSize.height) else {
             isDrawing = false
@@ -153,7 +158,7 @@ final class RenderView: UIView {
         let dt = lastTime.map { max(time - $0, 0) } ?? length
         lastTime = time
         stage.step(Float(dt))
-        render(dt, on: drawable)
+        render(dt, on: drawable, shown: shown)
         let wanted = stage.pace
         if wanted != pace { setPace(wanted) }
         guard wanted == .still else { framesLeft = 12; return }
@@ -169,18 +174,28 @@ final class RenderView: UIView {
         stage.drewFrame()
     }
 
-    private func render(_ dt: TimeInterval, on drawable: any CAMetalDrawable) {
+    /// - Parameter shown: 香静静烧着时，这一帧该在什么时候亮出来。
+    private func render(_ dt: TimeInterval, on drawable: any CAMetalDrawable, shown: CFTimeInterval) {
         guard let renderer else { return }
         nonisolated(unsafe) let frame = drawable
         let isChanged = stage.takeChange()
         do {
-            if stage.showsHaze, let haze {
+            if stage.haze?.isVisible == true, let haze {
                 if !haze.fit(drawable.texture) { isBaseFresh = false }
                 // 两层的指令都交给显卡了，才能动场景。
                 let parts = DispatchGroup()
-                let isStale = isChanged || !isBaseFresh || stage.pace == .lively
+                let isLively = stage.pace == .lively, isStale = isChanged || !isBaseFresh || isLively
                 sinceBase += dt
-                if let base = haze.base, isStale {
+                // 静静烧着时底图在后面慢慢画，画好了再换上，烟不用停下来等它。
+                let isPatient = isBaseFresh && !isLively
+                if isStale, isPatient, let (spare, done) = haze.nextBase() {
+                    let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: spare))
+                    parts.enter()
+                    do {
+                        try renderer.updateAndRender(deltaTime: sinceBase, cameraOutput: output, whenScheduled: { _ in parts.leave() }, onComplete: { _ in done() })
+                    } catch { parts.leave(); throw error }
+                    sinceBase = 0
+                } else if let base = haze.base, isStale {
                     let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: base))
                     parts.enter()
                     do {
@@ -189,10 +204,7 @@ final class RenderView: UIView {
                     isBaseFresh = true
                     sinceBase = 0
                 }
-                parts.enter()
-                do {
-                    try haze.draw(dt, through: stage.camera, on: drawable) { parts.leave() }
-                } catch { parts.leave(); throw error }
+                haze.draw(through: stage.camera, on: drawable, at: isLively ? nil : shown)
                 parts.notify(queue: .main) { [weak self] in self?.finish() }
                 return
             }

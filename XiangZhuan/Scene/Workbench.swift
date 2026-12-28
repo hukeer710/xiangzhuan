@@ -334,7 +334,8 @@ final class Workbench {
                 return Transform(rotation: q, translation: Place.box + [0.004, 0.022, 0.006])
             }
             let hasPowder = table.spoonful > 0
-            let shake = hasPowder ? sin(clock * 34) * (0.05 + 0.05 * min(hand.speed * 12, 1)) : 0
+            // 手腕轻轻抖，一秒不到两下；再快就像机器在震。
+            let shake = hasPowder ? sin(clock * 11) * (0.05 + 0.05 * min(hand.speed * 12, 1)) : 0
             let roll = hasPowder ? 0.50 + shake : 0
             let q = simd_quatf(angle: -0.80, axis: [0, 1, 0]) * simd_quatf(angle: roll, axis: [1, 0, 0])
             return Transform(rotation: q, translation: p + [0, MoldModel.borderHeight + 0.0065, 0])
