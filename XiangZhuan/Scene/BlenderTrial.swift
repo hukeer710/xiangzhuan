@@ -20,7 +20,15 @@ final class BlenderTrial {
     }
 
     /// 已经烘好图的炉子由哪几块拼成。
-    private static let roles: [CenserStyle: [String]] = [.bo: ["body"], .li: ["body", "leg", "vase", "box", "lid"]]
+    private static let roles: [CenserStyle: [String]] = [
+        .bo: ["body"],
+        .li: ["body", "leg"] + ware,
+        .qiaoer: ["body", "leg", "ear"] + ware,
+        .ru: ["body", "foot"] + ware,
+        .youer: ["seat", "body", "ear"] + ware,
+        .gilt: ["base", "body", "neck", "leg", "ear"] + ware,
+    ]
+    private static let ware = ["vase", "box", "lid"]
     /// 最近用过的两只，后用的在后面。
     private var baked: [(style: CenserStyle, value: Baked)] = []
     private var loading: [CenserStyle: Task<Baked, Never>] = [:]
@@ -77,14 +85,15 @@ final class BlenderTrial {
         let name = style.rawValue
         var skins: [String: PhysicallyBasedMaterial] = [:]
         for role in roles {
-            let part = role == "body" ? name : "\(name)_\(role)"
+            let part = "\(name)_\(role)"
             var m = PhysicallyBasedMaterial()
             m.baseColor = .init(tint: .white, texture: await Self.texture("\(part)_color", .color))
             m.roughness = .init(scale: 1, texture: await Self.texture("\(part)_rough", .raw))
             if let metal = await Self.texture("\(part)_metal", .raw) { m.metallic = .init(scale: 1, texture: metal) } else { m.metallic = 0.0 }
             if let normal = await Self.texture("\(part)_normal", .normal) { m.normal = .init(texture: normal) }
             if let ao = await Self.texture("\(part)_ao", .raw) { m.ambientOcclusion = .init(texture: ao) }
-            if role == "body", let bounce = await Self.texture("\(name)_bounce", .color) {
+            // 炉口内壁在哪一块上，和 `scene.py` 里的 INNER 一样。
+            if role == (style == .gilt ? "neck" : "body"), let bounce = await Self.texture("\(name)_bounce", .color) {
                 // 香灰映在内壁上的光。
                 m.emissiveColor = .init(color: .black, texture: bounce)
                 m.emissiveIntensity = Self.bounceLevel
