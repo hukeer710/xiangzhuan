@@ -137,6 +137,19 @@ public struct FocusSession: Equatable, Sendable, Codable {
         settle(at: now)
     }
 
+    /// App 被人划掉：是自己不想烧了，香当场就灭，不等宽限期。
+    /// 不记这一笔的话，再打开时存档还是"在烧"，香就接着烧下去了。
+    public mutating func didQuit(at now: Date) {
+        settle(at: now)
+        switch phase {
+        case let .burning(start, _), let .away(start, _, _):
+            isScreenLocked = false
+            phase = .extinguished(FocusResult(outcome: .extinguished, startedAt: start, endedAt: max(now, start), plannedDuration: config.burnDuration))
+        case .idle, .ritual, .completed, .extinguished:
+            break
+        }
+    }
+
     /// 定期调用（比如每帧或每秒），让到点的香自动完成。
     public mutating func tick(at now: Date) {
         settle(at: now)

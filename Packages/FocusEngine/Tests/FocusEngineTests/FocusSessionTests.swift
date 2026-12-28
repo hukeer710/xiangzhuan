@@ -209,3 +209,45 @@ struct PersistenceTests {
         #expect(restored.result?.outcome == .extinguished)
     }
 }
+
+@Suite("划掉 App")
+struct QuitTests {
+    @Test func 烧到一半划掉香当场就灭() {
+        var s = burningSession()
+        s.didQuit(at: at(5 * minute))
+        #expect(s.phase == .extinguished(FocusResult(outcome: .extinguished, startedAt: t0, endedAt: at(5 * minute), plannedDuration: 25 * minute)))
+    }
+
+    @Test func 划掉后马上再打开也不会接着烧() throws {
+        var s = burningSession()
+        s.didQuit(at: at(5 * minute))
+        var reopened = try JSONDecoder().decode(FocusSession.self, from: JSONEncoder().encode(s))
+        reopened.didReturn(at: at(5 * minute + 2))
+        #expect(reopened.result?.outcome == .extinguished)
+        #expect(reopened.result?.burnedDuration == 5 * minute)
+    }
+
+    @Test func 切走后在宽限期里划掉也当场就灭() {
+        var s = burningSession()
+        s.didLeave(at: at(5 * minute))
+        s.didQuit(at: at(5 * minute + 4))
+        #expect(s.result?.outcome == .extinguished)
+        #expect(s.result?.endedAt == at(5 * minute + 4))
+    }
+
+    @Test func 已经烧完才划掉仍然算烧完() {
+        var s = burningSession()
+        s.didQuit(at: at(26 * minute))
+        #expect(s.result?.outcome == .completed)
+    }
+
+    @Test func 没在烧的时候划掉什么都不变() {
+        var idle = FocusSession()
+        idle.didQuit(at: t0)
+        #expect(idle.phase == .idle)
+        var ritual = FocusSession()
+        ritual.beginRitual()
+        ritual.didQuit(at: t0)
+        #expect(ritual.phase == .ritual)
+    }
+}
