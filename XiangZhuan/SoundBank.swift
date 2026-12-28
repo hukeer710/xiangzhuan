@@ -1,7 +1,9 @@
 import AVFoundation
 
 /// 打包在 App 里的声音。大多剪自 Freesound 的 CC0 录音，见 `Tools/cut_sounds.py`；想换就同名替换文件。
-enum SoundBank {
+nonisolated enum SoundBank {
+    /// 读声音、开关音频都在这里排队做。慢的时候要一秒多，不能占着主线程；排成一队，先后也不会乱。
+    static let queue = DispatchQueue(label: "Sounds", qos: .userInitiated)
     static let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
 
     static func load(_ name: String) -> AVAudioPCMBuffer? {
@@ -19,8 +21,7 @@ enum SoundBank {
 }
 
 /// 一段首尾相接、一直循环的声音。
-@MainActor
-final class SoundLoop {
+nonisolated final class SoundLoop {
     let node = AVAudioPlayerNode()
     private let buffer: AVAudioPCMBuffer?
 

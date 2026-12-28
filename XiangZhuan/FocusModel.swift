@@ -236,7 +236,7 @@ final class FocusModel {
             isSpoonEmpty = false
             isTouchSpent = false
             prepareTable()
-            sounds.prepare()
+            sounds.prepare(opens: isSoundOn)
             ambience.prepare()
             #if DEBUG
             // `-startStep 5`：前面几步直接算做完，从第 5 步（填粉）开始，调手感用。
