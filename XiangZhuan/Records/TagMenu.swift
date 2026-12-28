@@ -32,7 +32,7 @@ struct TagMenu<Label: View>: View {
     }
 }
 
-/// 管理标签：点名字就能改，左滑删掉，按住拖动换位置。
+/// 管理标签：点名字就能改，左滑删掉，按住右边的横线拖动换位置。
 struct TagsView: View {
     @Environment(FocusModel.self) private var focus
     @Environment(\.dismiss) private var dismiss
@@ -61,7 +61,7 @@ struct TagsView: View {
                             add()
                         }
                 } footer: {
-                    Text("左滑删除，按住拖动排序。删掉的标签不能再选，以前的记录还会写着它。")
+                    Text("左滑删除，按住右边的横线拖动排序。删掉的标签不能再选，以前的记录还会写着它。")
                 }
             }
             .contentMargins(.top, Gap.pair, for: .scrollContent)
@@ -91,13 +91,21 @@ private struct TagField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        TextField(tag.name, text: $name)
-            .focused($isFocused)
-            .submitLabel(.done)
-            .onAppear { name = tag.name }
-            .onChange(of: isFocused) { _, focused in if !focused { save() } }
-            .onDisappear(perform: save)
-            .accessibilityLabel("标签名字")
+        HStack(spacing: Gap.pair) {
+            TextField(tag.name, text: $name)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onAppear { name = tag.name }
+                .onChange(of: isFocused) { _, focused in if !focused { save() } }
+                .onDisappear(perform: save)
+                .accessibilityLabel("标签名字")
+            // 按在名字上是改字，拖不动，所以留一块专门用来拖的。
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.tertiary)
+                .frame(minWidth: 44, minHeight: 22, alignment: .trailing)
+                .contentShape(Rectangle())
+                .accessibilityHidden(true)
+        }
     }
 
     private func save() {
