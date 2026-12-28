@@ -4,13 +4,18 @@ import SwiftUI
 
 /// 专注记录：上面三个数字，中间是月历，下面按天列出每一炉。
 /// 在月历上点一天，下面就只列那天的；再点一次恢复全部。
+/// 左上角可以只看一个标签的，数字和月历也跟着只算它。
 struct RecordsView: View {
     @Query(sort: \FocusRecord.endedAt, order: .reverse) private var records: [FocusRecord]
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State private var selectedDay: Date?
+    @Environment(FocusModel.self) private var focus
+    /// 只看这个标签的；空字符串是没加标签的，nil 是全部。
+    @State private var tagFilter: String?
 
     var body: some View {
+        let records = shown
         let results = records.map(\.result)
         let groups = FocusStats.groupedByDay(records) { $0.result }
         let stats = FocusStats(results: results, now: .now)
@@ -32,7 +37,7 @@ struct RecordsView: View {
                     ContentUnavailableView(
                         "还没有记录",
                         systemImage: "flame",
-                        description: Text("烧完一炉香，这里就会记下来。")
+                        description: Text(tagFilter == nil ? "烧完一炉香，这里就会记下来。" : "这个标签下还没有香。")
                     )
                     .listRowBackground(Color.clear)
                 } else {
@@ -86,6 +91,7 @@ struct RecordsView: View {
             .navigationTitle("专注记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !usedTags.isEmpty { ToolbarItem(placement: .topBarLeading) { filterMenu } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
@@ -93,9 +99,43 @@ struct RecordsView: View {
         }
     }
 
+    private var shown: [FocusRecord] {
+        guard let tagFilter else { return records }
+        return records.filter { tagID(of: $0) == tagFilter }
+    }
+
+    /// 记录上的标签；认不出来的当作没加。
+    private func tagID(of record: FocusRecord) -> String { focus.tags.tag(record.tagID)?.id ?? "" }
+
+    /// 记录里出现过的标签，删掉的也在：旧记录还写着它。
+    private var usedTags: [FocusTag] {
+        let used = Set(records.map(\.tagID))
+        return focus.tags.tags.filter { used.contains($0.id) || $0.id == tagFilter }
+    }
+
+    private var filterMenu: some View {
+        let name = tagFilter.map { focus.tags.tag($0)?.name ?? "没加标签" }
+        return Menu {
+            Picker("只看", selection: $tagFilter) {
+                Text("全部").tag(String?.none)
+                ForEach(usedTags) { Text($0.name).tag(String?.some($0.id)) }
+                Text("没加标签").tag(String?.some(""))
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: Gap.tight) {
+                Image(systemName: name == nil ? "tag" : "tag.fill")
+                if let name { Text(name).lineLimit(1) }
+            }
+        }
+        .accessibilityLabel("按标签筛选")
+        .accessibilityValue(name ?? "全部")
+    }
+
     private func rows(_ records: [FocusRecord]) -> some View {
         ForEach(records) { record in
-            NavigationLink(value: record) { RecordRow(record: record) }
+            NavigationLink(value: record) { RecordRow(record: record, tag: focus.tags.tag(record.tagID)?.name) }
         }
     }
 
@@ -141,6 +181,7 @@ private struct StatCell: View {
 /// 一炉香：烧的什么图案、什么香，烧了多久。灭了的写明本来要烧多久。
 private struct RecordRow: View {
     var record: FocusRecord
+    var tag: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -180,7 +221,7 @@ private struct RecordRow: View {
 
     private func caption(_ result: FocusResult) -> String {
         let time = result.startedAt.formatted(date: .omitted, time: .shortened)
-        return [time, record.item(.incense)?.name].compactMap(\.self).joined(separator: " · ")
+        return [time, record.item(.incense)?.name, tag].compactMap(\.self).joined(separator: " · ")
     }
 }
 

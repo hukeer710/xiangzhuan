@@ -136,6 +136,26 @@ final class FocusModel {
 
     func dismissUnlocks() { newUnlocks = [] }
 
+    // MARK: 标签
+
+    private(set) var tags = TagBook.defaults
+    /// 这一炉的标签，空的就是没加。记在本机：下次默认还是它；燃烧途中 App 被系统杀掉，回来也不会丢。
+    var tagID: String = UserDefaults.standard.string(forKey: "tagID") ?? "" {
+        didSet { UserDefaults.standard.set(tagID, forKey: "tagID") }
+    }
+
+    func editTags(_ change: (inout TagBook) -> Void) {
+        var next = tags
+        change(&next)
+        guard next != tags else { return }
+        tags = next
+        records.save(next)
+        // 正选着的被删掉了，就当没选。
+        if tags.tag(tagID)?.isRetired ?? true, !tagID.isEmpty { tagID = "" }
+    }
+
+    func setTag(_ id: String, on record: FocusRecord) { records.setTag(id, on: record) }
+
     // MARK: 快速打篆
 
     /// 亲手打过几炉后才能用快速打篆。
@@ -203,6 +223,7 @@ final class FocusModel {
         let store = RecordStore(context: records)
         self.records = store
         finished = store.practice()
+        tags = store.tags()
         session = Self.loadSession() ?? FocusSession()
         // 以前的记录够得上的印章，这时补发；打开印谱时一起展示。
         reviewChops()
@@ -507,7 +528,7 @@ final class FocusModel {
 
         case let .completed(result):
             let before = practice, couldQuick = canQuickRitual
-            if records.save(result, loadout: loadout, isHandmade: isHandmade) {
+            if records.save(result, loadout: loadout, isHandmade: isHandmade, tagID: tagID) {
                 // 先看得了哪些印章，有的收藏品跟着印章来。
                 let review = records.reviewChops()
                 note(review)
@@ -519,7 +540,7 @@ final class FocusModel {
             resetEffects()
 
         case let .extinguished(result):
-            records.save(result, loadout: loadout, isHandmade: isHandmade)
+            records.save(result, loadout: loadout, isHandmade: isHandmade, tagID: tagID)
             if case .away = oldPhase { notifications.notifyExtinguished() }
             resetEffects()
 

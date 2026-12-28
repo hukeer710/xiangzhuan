@@ -7,6 +7,8 @@ struct ContentView: View {
     @Environment(FocusModel.self) private var focus
     @AppStorage("didShowPasscodeHint") private var didShowPasscodeHint = false
     @State private var showPasscodeHint = false
+    /// 左上角的三个入口打开了。
+    @State private var isMenuOpen = false
     @State private var showRecords = false
     @State private var showCollection = false
     @State private var showBook = false
@@ -55,6 +57,7 @@ struct ContentView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { screenHeight = $0 }
             }
             .overlay(alignment: .topTrailing) { if !hidesInterface { soundToggle } }
+            .overlay(alignment: .top) { if !hidesInterface, focus.phase == .idle { purpose } }
             .overlay(alignment: .topLeading) { if !hidesInterface { topButtons } }
             .onChange(of: now) { _, newValue in focus.tick(at: newValue) }
         }
@@ -80,10 +83,10 @@ struct ContentView: View {
             }
         }
         // 先让人看到平时烧完的画面，再盖印。锁屏时烧完的，等回来了再说。
-        .task(id: scenePhase == .active ? focus.newChops : []) {
+        .task(id: scenePhase == .active && !isMenuOpen ? focus.newChops : []) {
             guard !focus.newChops.isEmpty, scenePhase == .active else { return }
             try? await Task.sleep(for: .seconds(1.8))
-            guard !Task.isCancelled, !showRecords, !showCollection, !showBook else { return }
+            guard !Task.isCancelled, !isMenuOpen, !showRecords, !showCollection, !showBook else { return }
             awards = ChopAwards(focus.newChops)
         }
         .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
@@ -202,56 +205,63 @@ struct ContentView: View {
 
     private var soundToggle: some View {
         @Bindable var focus = focus
-        return Toggle(isOn: $focus.isSoundOn) {
+        return Button { focus.isSoundOn.toggle() } label: {
             Image(systemName: focus.isSoundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                .contentTransition(.symbolEffect(.replace))
+                .topButton()
         }
-        .toggleStyle(.button)
-        .tint(.secondary)
-        .accessibilityLabel("声音")
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityRepresentation { Toggle("声音", isOn: $focus.isSoundOn) }
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarEnd = $0 }
     }
 
-    /// 专注记录、收藏柜和印谱入口。燃烧和打香篆时隐藏，不给分心的理由。
+    /// 这一炉为了什么，在开始前选。可以不选；默认还是上次那个。烧着的时候不显示，锁屏上也没有，免得别人看到。
+    private var purpose: some View {
+        @Bindable var focus = focus
+        let name = focus.tags.tag(focus.tagID)?.name
+        return TagMenu(selection: $focus.tagID) {
+            HStack(spacing: Gap.tight) {
+                Image(systemName: name == nil ? "tag" : "tag.fill").imageScale(.small)
+                Text(name ?? "标签").lineLimit(1)
+            }
+            .font(TextLevel.note.font)
+            .foregroundStyle(name == nil ? .secondary : .primary)
+            // 和两边的按钮一样高、一样的底。
+            .padding(.horizontal, 16)
+            .frame(minHeight: 38)
+            .background(.white.opacity(0.08), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityLabel("标签")
+        .accessibilityValue(name ?? "没有加")
+        // 两边让出按钮的位置。
+        .padding(.horizontal, 84)
+        .padding(.top, 8)
+    }
+
+    private func open(_ choice: EntryMenu.Choice) {
+        switch choice {
+        case .records: showRecords = true
+        case .collection:
+            focus.dismissUnlocks()
+            showCollection = true
+        case .book:
+            // 先算好再打开，新得到的才会一起展示。
+            focus.reviewChops()
+            showBook = true
+        }
+    }
+
+    /// 专注记录、收藏柜和印谱入口，收在一个按钮里。燃烧和打香篆时隐藏，不给分心的理由。
     @ViewBuilder private var topButtons: some View {
         switch focus.phase {
         case .idle, .completed, .extinguished:
-            HStack(spacing: Gap.pair) {
-                Button { showRecords = true } label: {
-                    Image(systemName: "calendar")
-                }
-                .accessibilityLabel("专注记录")
-                Button {
-                    focus.dismissUnlocks()
-                    showCollection = true
-                } label: {
-                    DrawnIcon(kind: .cabinet)
-                }
-                .accessibilityLabel("收藏柜")
-                Button {
-                    // 先算好再打开，新得到的才会一起展示。
-                    focus.reviewChops()
-                    showBook = true
-                } label: {
-                    DrawnIcon(kind: .chop)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if !unseenChops.isEmpty {
-                        Circle().fill(.red).frame(width: 9, height: 9).offset(x: -1, y: -1)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .accessibilityLabel("印谱")
-                .accessibilityValue(unseenChops.isEmpty ? "" : "有新印章")
-            }
-            .buttonStyle(.bordered)
-            // 只有图标，字调得再大也不用跟着一直变大，不然一排放不下。
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            .tint(.secondary)
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
+            EntryMenu(isOpen: $isMenuOpen, hasNewChop: !unseenChops.isEmpty, onChoose: open)
         case .ritual, .burning, .away:
             EmptyView()
         }
@@ -380,7 +390,7 @@ private struct RitualSteps: View {
 }
 
 #Preview {
-    let container = try! ModelContainer(for: FocusRecord.self, ChopRecord.self, configurations: .init(isStoredInMemoryOnly: true))
+    let container = try! ModelContainer(for: FocusRecord.self, ChopRecord.self, TagRecord.self, configurations: .init(isStoredInMemoryOnly: true))
     ContentView()
         .environment(FocusModel(records: container.mainContext))
         .modelContainer(container)

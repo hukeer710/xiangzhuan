@@ -9,8 +9,8 @@ struct XiangZhuanApp: App {
     init() {
         // 记录库打不开（比如磁盘满）时退回内存库：App 照常能用，只是这次的记录不会保存。
         let isFake = Self.fakeRecords > 0
-        let container = (isFake ? nil : try? ModelContainer(for: FocusRecord.self, ChopRecord.self))
-            ?? (try! ModelContainer(for: FocusRecord.self, ChopRecord.self, configurations: .init(isStoredInMemoryOnly: true)))
+        let container = (isFake ? nil : try? ModelContainer(for: FocusRecord.self, ChopRecord.self, TagRecord.self))
+            ?? (try! ModelContainer(for: FocusRecord.self, ChopRecord.self, TagRecord.self, configurations: .init(isStoredInMemoryOnly: true)))
         #if DEBUG
         if isFake { RecordStore(context: container.mainContext).fake(days: Self.fakeRecords) }
         #endif
