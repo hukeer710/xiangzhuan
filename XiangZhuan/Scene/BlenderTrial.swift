@@ -1,3 +1,4 @@
+import FocusEngine
 import ImageIO
 import RealityKit
 import UIKit
@@ -29,14 +30,22 @@ final class BlenderTrial {
         .gilt: ["base", "body", "neck", "leg", "ear"] + ware,
     ]
     private static let ware = ["vase", "box", "lid"]
-    /// 最近用过的两只，后用的在后面。
+    /// 最近用过的几只，后用的在后面。
     private var baked: [(style: CenserStyle, value: Baked)] = []
+    /// 最多留几只：平时两只；在收藏柜里挑的时候连旁边的也留着，滑过去就能看。
+    private var capacity = 2
+    /// 桌上摆着的那只，不能丢。
+    var onDesk: CenserStyle? { didSet { trim() } }
+    /// 屋子只有两种：照铜的、照瓷的。
+    private var environments: [Float: Task<EnvironmentResource?, Never>] = [:]
     private var loading: [CenserStyle: Task<Baked, Never>] = [:]
 
     /// 压平的香灰。
     let ash: PhysicallyBasedMaterial
     /// 香粉、烧过的灰、松灰。
     let powder: PhysicallyBasedMaterial, burnt: PhysicallyBasedMaterial, loose: PhysicallyBasedMaterial
+    /// 粉脊脚下的细粉、贴地的暗影，见 `IncenseStrip`。
+    private let skirtDust: MaterialParameters.Texture?, skirtShade: MaterialParameters.Texture?
     /// 灯压暗了的：直射的光由场景里那盏灯负责，环境里再算一遍，影子就淡了。
     let soft: EnvironmentResource
     private let panorama: Panorama
@@ -48,18 +57,18 @@ final class BlenderTrial {
     static let glossPatch: Float = 1.6
     /// 反光叠上去的分量。Blender 出图时暗部会压一压，这里照着压。
     private static let glossLevel: Float = 0.62
-    private static let bounceLevel: Float = 0.6
+    private static let bounceLevel: Float = 0.6, scatterLevel: Float = 1.1
 
     init?(additive: UnlitMaterial.Program) async {
         guard Self.isOn, let panorama = Panorama("room_probe"),
               let soft = try? await EnvironmentResource(equirectangular: panorama.image(limit: 3)) else { return nil }
         (self.panorama, self.soft, self.additive) = (panorama, soft, additive)
-        var ash = await Self.surface("ash_fine", repeats: false)
-        ash.baseColor.tint = UIColor(red: 0.90, green: 0.90, blue: 0.91, alpha: 1)
-        self.ash = ash
+        ash = await Self.surface("ash_fine", repeats: false)
         powder = await Self.surface("powder_fine", repeats: true)
         burnt = await Self.surface("burnt_fine", repeats: true)
         loose = await Self.surface("loose_fine", repeats: true)
+        skirtDust = await Self.texture("skirt_dust", .color, "png")
+        skirtShade = await Self.texture("skirt_shade", .color, "png")
     }
 
     // MARK: 每只炉子的图
@@ -78,22 +87,73 @@ final class BlenderTrial {
         loading[style] = nil
         guard self[style] == nil else { return }
         baked.append((style, value))
-        if baked.count > 2 { baked.removeFirst() }
+        trim()
+    }
+
+    /// 收藏柜：圈里这只和两边的先加载好。
+    func prepare(around id: String?, in items: [CollectionItem]) async {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].category == .censer else { return }
+        capacity = 4
+        // 圈里这只最后再提一次，算最近用过的。
+        for step in [0, 1, -1, 0] where items.indices.contains(i + step) {
+            guard !Task.isCancelled else { return }
+            var worn = Loadout()
+            worn.equip(items[i + step])
+            await prepare(SceneLook(worn).censer)
+        }
+    }
+
+    /// 从收藏柜出来了，多留的放掉。
+    func finishBrowsing() {
+        capacity = 2
+        trim()
+    }
+
+    private func trim() {
+        while baked.count > capacity, let i = baked.firstIndex(where: { $0.style != onDesk }) { baked.remove(at: i) }
+    }
+
+    private func environment(limit: Float) async -> EnvironmentResource? {
+        let task = environments[limit] ?? Task { [panorama] in
+            // 逐个像素压亮度要一会儿，放到后台，不卡画面。
+            let image = await Task.detached { panorama.image(limit: limit) }.value
+            return try? await EnvironmentResource(equirectangular: image)
+        }
+        environments[limit] = task
+        return await task.value
     }
 
     private func load(_ style: CenserStyle, _ roles: [String]) async -> Baked {
-        let name = style.rawValue
+        let name = style.rawValue, isGlazed = style == .li || style == .ru
+        // 铜只有倒影，灯照原样亮。瓷本身也受光，灯太亮就和场景里那盏灯重了，压到倒影刚好发白的程度。
+        async let environment = environment(limit: isGlazed ? 24 : 60)
+        // 几十张图一起加载，比一张张等快得多。
+        var wanted: [(String, TextureResource.Semantic, String)] = [("\(name)_bounce", .color, "jpg"), ("\(name)_shade", .color, "png")]
+        wanted += ["rest", "burn", "work"].map { ("\(name)_gloss_\($0)", .color, "jpg") }
+        for role in roles {
+            let part = "\(name)_\(role)"
+            let kinds: [(String, TextureResource.Semantic)] = [("color", .color), ("rough", .raw), ("metal", .raw), ("normal", .normal), ("ao", .raw), ("scatter", .color)]
+            wanted += kinds.map { ("\(part)_\($0.0)", $0.1, "jpg") }
+        }
+        let basket = Basket()
+        let loads = wanted.map { one in Task { basket.textures[one.0] = await Self.texture(one.0, one.1, one.2) } }
+        for load in loads { await load.value }
+        let textures = basket.textures
         var skins: [String: PhysicallyBasedMaterial] = [:]
         for role in roles {
             let part = "\(name)_\(role)"
             var m = PhysicallyBasedMaterial()
-            m.baseColor = .init(tint: .white, texture: await Self.texture("\(part)_color", .color))
-            m.roughness = .init(scale: 1, texture: await Self.texture("\(part)_rough", .raw))
-            if let metal = await Self.texture("\(part)_metal", .raw) { m.metallic = .init(scale: 1, texture: metal) } else { m.metallic = 0.0 }
-            if let normal = await Self.texture("\(part)_normal", .normal) { m.normal = .init(texture: normal) }
-            if let ao = await Self.texture("\(part)_ao", .raw) { m.ambientOcclusion = .init(texture: ao) }
+            m.baseColor = .init(tint: .white, texture: textures["\(part)_color"])
+            m.roughness = .init(scale: 1, texture: textures["\(part)_rough"])
+            if let metal = textures["\(part)_metal"] { m.metallic = .init(scale: 1, texture: metal) } else { m.metallic = 0.0 }
+            if let normal = textures["\(part)_normal"] { m.normal = .init(texture: normal) }
+            if let ao = textures["\(part)_ao"] { m.ambientOcclusion = .init(texture: ao) }
             // 炉口内壁在哪一块上，和 `scene.py` 里的 INNER 一样。
-            if role == (style == .gilt ? "neck" : "body"), let bounce = await Self.texture("\(name)_bounce", .color) {
+            if let scatter = textures["\(part)_scatter"] {
+                // 瓷：釉里散出来的光，和凹槽里来回弹的光。没有它就像实心的石头。
+                m.emissiveColor = .init(color: .black, texture: scatter)
+                m.emissiveIntensity = Self.scatterLevel
+            } else if role == (style == .gilt ? "neck" : "body"), let bounce = textures["\(name)_bounce"] {
                 // 香灰映在内壁上的光。
                 m.emissiveColor = .init(color: .black, texture: bounce)
                 m.emissiveIntensity = Self.bounceLevel
@@ -101,19 +161,18 @@ final class BlenderTrial {
             skins[role] = m
         }
         var shade = UnlitMaterial(color: .black)
-        let mask = await Self.texture("\(name)_shade", .color, "png")
+        let mask = textures["\(name)_shade"]
         shade.color = .init(tint: .black, texture: mask)
         shade.blending = .transparent(opacity: .init(scale: 1, texture: mask))
         shade.writesDepth = false
         var gloss: [(Float, MaterialParameters.Texture)] = []
         for (shot, elevation) in [("rest", Float(33)), ("burn", 46), ("work", 58)] {
-            if let t = await Self.texture("\(name)_gloss_\(shot)", .color) { gloss.append((elevation, t)) }
+            if let t = textures["\(name)_gloss_\(shot)"] { gloss.append((elevation, t)) }
         }
-        // 铜只有倒影，灯照原样亮。瓷本身也受光，灯太亮就和场景里那盏灯重了，压到倒影刚好发白的程度。
-        let isGlazed = style == .li || style == .ru
-        let environment = try? await EnvironmentResource(equirectangular: panorama.image(limit: isGlazed ? 24 : 60))
-        return Baked(skins: skins, shade: shade, gloss: gloss, environment: environment ?? soft)
+        return Baked(skins: skins, shade: shade, gloss: gloss, environment: await environment ?? soft)
     }
+
+    @MainActor private final class Basket { var textures: [String: MaterialParameters.Texture] = [:] }
 
     // MARK: 材质
 
@@ -146,6 +205,26 @@ final class BlenderTrial {
         return m
     }
 
+    /// 粉脊脚下由密到疏的细粉。
+    func dustSkirt(_ tint: UIColor, opacity: Float = 1) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: tint, texture: skirtDust)
+        m.roughness = 1.0
+        m.metallic = 0.0
+        m.specular = 0.0        // 全透明的地方也会反光，所以不要高光
+        m.blending = .transparent(opacity: .init(scale: opacity, texture: skirtDust))
+        return m
+    }
+
+    /// 粉脊压在灰上，根部照不到光的一圈。
+    func shadeSkirt() -> UnlitMaterial {
+        var m = UnlitMaterial(color: .black)
+        m.color = .init(tint: .black, texture: skirtShade)
+        m.blending = .transparent(opacity: .init(scale: 1, texture: skirtShade))
+        m.writesDepth = false
+        return m
+    }
+
     #if DEBUG
     func name(of texture: TextureResource) -> String? {
         for (name, m) in [("powder", powder), ("burnt", burnt), ("loose", loose)] where m.baseColor.texture?.resource == texture { return "\(name)_fine_color" }
@@ -175,7 +254,7 @@ final class BlenderTrial {
     }
 
     /// 全景图的像素，线性的。
-    private struct Panorama {
+    private struct Panorama: Sendable {
         var width: Int, height: Int, pixels: [Float]
 
         init?(_ name: String) {

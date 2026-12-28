@@ -1,6 +1,6 @@
 """香粉、香灰、松灰的颗粒贴图：真的一粒一粒排出来，每粒大小、颜色、高低都不同。四边接得上，可以平铺。
 
-    python3 Tools/blender/powder.py 输出目录，再用 pack.py 压小
+    python3 Tools/blender/powder.py 输出目录 [只做哪几种]，再用 pack.py 压小；skirt、ember 直接输出到 Textures（ember 要在 burnt 之后做）
 """
 import sys
 from pathlib import Path
@@ -43,6 +43,9 @@ def grains(rng, n, count, small, big):
     return height, owner
 
 
+BURNT = (.915, .905, .89)       # 烧成的灰，乘上颗粒的明暗后比底灰略深
+
+
 def lin(*c): return np.array(c, "f4") ** 2.2
 
 
@@ -73,16 +76,32 @@ def powder():
 
 
 def burnt():
-    """香篆烧成的灰：粉粒的样子还在，只是白了、松了、酥了，有细裂纹和没烧尽的黑点。"""
+    """香篆烧成的灰：香粉有多细，灰只会更细。又白又酥，比底下压平的灰略深一点，只有很浅的细裂纹。"""
     rng = np.random.default_rng(8); n = 1024
-    fine, a = grains(rng, n, 30000, .0026, .0062)
-    crack = 1 - smooth(0, .11, np.abs(noise(rng, n, 6, 60, .8)))
-    lump = noise(rng, n, 5, 40, .9)
-    tone = .70 + .12 * a + .16 * fine + .04 * lump
-    col = lin(.86, .85, .83) * tone[..., None]
-    col = mix(col, lin(.42, .40, .39), crack * .55)
-    col = mix(col, lin(.20, .18, .17), ((a > .985) & (fine > .1)).astype("f4") * .8)
-    save("burnt_fine", col, fine * .6 + lump * .22 - crack * .5, 2.6)
+    fine, a = grains(rng, n, 70000, .0014, .0036)     # 0.06 到 0.14 毫米，比香粉的粒细
+    crack = 1 - smooth(0, .07, np.abs(noise(rng, n, 5, 40, 1.0)))
+    lump = noise(rng, n, 4, 30, 1.2)
+    tone = .84 + .10 * a + .13 * fine + .022 * lump
+    col = lin(*BURNT) * tone[..., None]
+    col = mix(col, lin(.60, .59, .575), crack * .30)
+    save("burnt_fine", col, fine * .55 + lump * .16 - crack * .22, 1.9)
+
+
+def ember():
+    """火线那一小段，从灰过渡到粉。粉那头照旧，灰那头换成和 burnt 一样的颜色和细粒，接上看不出缝。"""
+    here = Path(__file__).resolve().parents[2] / "XiangZhuan" / "Textures"
+    burnt = np.asarray(Image.open(here / "burnt_fine_color.jpg").convert("RGB"), "f4") / 255
+    goal = (burnt ** 2.2).mean((0, 1))
+    for wood in ("sandal", "agar", "cypress", "amber"):
+        c = (np.asarray(Image.open(here / f"ember_{wood}.jpg").convert("RGB"), "f4") / 255) ** 2.2
+        h, w = c.shape[:2]
+        rng = np.random.default_rng(11)
+        g = .8 * noise(rng, w, 60, 400, .3)[:h] + .6 * noise(rng, w, 4, 40, 1.0)[:h]
+        ash = goal * (1 + .06 * g)[..., None]
+        t = smooth(.52, .28, (np.arange(w) + .5) / w)[None].repeat(h, 0)     # 0.28 以前全是灰
+        near = c * (1 + (goal / c[:, : w // 5].mean((0, 1)) - 1) * smooth(.70, .30, (np.arange(w) + .5) / w)[None, :, None])
+        out = np.clip(mix(near, ash, t), 0, 1) ** (1 / 2.2)
+        Image.fromarray((out * 255 + .5).astype("u1")).save(OUT / f"ember_{wood}_fine.jpg", quality=93)
 
 
 def loose():
@@ -95,9 +114,31 @@ def loose():
     body = smooth(0, .75, clod + .10 * dust)          # 团的边是毛的
     h = body * 2.6 + crumb * 1.0 + soft * 1.1 + dust * .16
     tone = .80 + .12 * body + .05 * crumb + .02 * soft + .015 * dust
-    col = lin(.83, .81, .775) * tone[..., None]
-    col = mix(col, lin(.40, .37, .345), ((b > .975) & (crumb > .06)).astype("f4") * .7)
+    col = lin(.905, .895, .88) * tone[..., None]
+    col = mix(col, lin(.55, .53, .51), ((b > .99) & (crumb > .06)).astype("f4") * .45)
     save("loose_fine", col, h, 1.15)
 
 
-for f in (powder, burnt, loose): f()
+def skirt():
+    """粉脊脚下的一条：越往外越稀的细粉，和贴着灰面的暗影。横着是沿粉脊走，左右接得上；竖着 0 和 1 是最外面。
+
+    粉脊的脚在离正中 0.65 处（见 IncenseScene 里 skirt 的宽度）。
+    """
+    rng = np.random.default_rng(10); n = 1024; h = 256
+    g, a = grains(rng, n, 30000, .0022, .0060)
+    away = np.abs((np.arange(h) + .5) / h * 2 - 1)[:, None]
+    past = np.maximum(away - .60, 0)
+    drift = noise(rng, n, 2, 14, .8)[:h] * .022              # 有的地方掉得多一点
+    density = np.exp(-np.maximum(past + drift * smooth(0, .05, past), 0) / .070) * smooth(1, .86, away)
+    dust = smooth(-.12, .12, density - a[:h]) * smooth(.02, .16, g[:h])
+    dust = np.maximum(dust, smooth(.10, .0, past) * .85)
+    tone = (.52 + .30 * a[:h] + .20 * g[:h])[..., None].repeat(3, -1)
+    rgba = np.concatenate([np.clip(tone, 0, 1) ** (1 / 2.2), dust[..., None]], -1)
+    Image.fromarray((np.clip(rgba, 0, 1) * 255 + .5).astype("u1")).save(OUT / "skirt_dust.png", optimize=True)
+    shade = np.exp(-(past / .15) ** 1.3) * smooth(1, .80, away) * .46
+    flat = np.concatenate([np.ones((h, 8, 3)), np.repeat(shade[..., None], 8, 1)], -1)
+    Image.fromarray((flat * 255 + .5).astype("u1")).save(OUT / "skirt_shade.png", optimize=True)
+
+
+todo = dict(powder=powder, burnt=burnt, loose=loose, skirt=skirt, ember=ember)
+for name in sys.argv[2:] or todo: todo[name]()

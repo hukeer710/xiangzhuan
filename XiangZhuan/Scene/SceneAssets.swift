@@ -40,7 +40,11 @@ final class SceneAssets {
         additive = await UnlitMaterial.Program(descriptor: descriptor)
         trial = await BlenderTrial(additive: additive)
         if let trial { environment = trial.soft } else { environment = try? await EnvironmentResource(equirectangular: Studio.environmentImage()) }
-        for name in Self.colors { await load(name, "jpg", .color) }
+        for name in Self.colors {
+            // 试验里烧成的灰更细更白，火线那一段也换成接得上的。
+            let isSeam = trial != nil && name.hasPrefix("ember_") && name != "ember_glow"
+            await load(isSeam ? name + "_fine" : name, "jpg", .color)
+        }
         for name in Self.alphas { await load(name, "png", .color) }
         for name in Self.normals { await load(name, "png", .normal) }
         for name in Self.grays { await load(name, "png", .raw) }
@@ -168,7 +172,7 @@ final class SceneAssets {
     /// 火线经过的一小段。`lit` 为 false 时不发光（香灭了，只剩焦痕）。
     func emberZone(_ powder: PowderStyle, lit: Bool) -> PhysicallyBasedMaterial {
         var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(texture: texture("ember_\(powder.rawValue)", clamp: true))
+        m.baseColor = .init(texture: texture("ember_\(powder.rawValue)\(trial == nil ? "" : "_fine")", clamp: true))
         m.roughness = 1.0
         m.metallic = 0.0
         m.specular = 0.15

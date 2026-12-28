@@ -11,6 +11,7 @@
     --studio                只留炉子，换成博物馆拍照的灰底和柔光，和馆藏照片并排比材质用
     --gloss                 烘桌面的反光，每个镜头一张，输出是一个目录
     --bounce                烘香灰映在内壁上的光，输出是一个目录
+    --scatter               瓷炉：烘釉里散出来、槽里弹出来的光，输出是一个目录
     --scale .25             配合 --bake：贴图缩小几倍，试的时候用
     --samples 128  --width 660
 """
@@ -414,10 +415,11 @@ def ash():
     pits = n.ramp(n.noise(520, 5, .7), .60, .74)
     ring = n.t.nodes.new("ShaderNodeCombineXYZ"); n.link(n.math("MULTIPLY", reach, 210), ring.inputs[0]); n.link(n.math("MULTIPLY", patch, 1.2), ring.inputs[1])
     arc = n.noise(1, 3, .5, (1, 1, 1), ring.outputs[0])
-    color = n.mix(lin(.83, .81, .775), lin(.79, .765, .725), n.ramp(n.noise(21, 8, .6), .36, .66))
-    color = n.mix(color, lin(.90, .885, .86), n.math("MULTIPLY", lump, .4))
-    color = n.mix(color, lin(.47, .44, .41), n.math("MULTIPLY", n.ramp(n.noise(1500, 2, .5), .69, .75), .75))   # 没烧尽的黑点
-    color = n.mix(color, lin(.62, .59, .55), n.math("MULTIPLY", pits, .5))
+    # 新灰又白又细：几乎没有色斑，只有很淡的冷暖。
+    color = n.mix(lin(.905, .90, .89), lin(.885, .878, .865), n.ramp(n.noise(21, 8, .6), .36, .66))
+    color = n.mix(color, lin(.95, .945, .935), n.math("MULTIPLY", lump, .3))
+    color = n.mix(color, lin(.47, .44, .41), n.math("MULTIPLY", n.ramp(n.noise(1500, 2, .5), .71, .77), .45))   # 没烧尽的黑点
+    color = n.mix(color, lin(.74, .73, .715), n.math("MULTIPLY", pits, .35))
     n.set("Base Color", color); n.set("Roughness", 1.0); n.set("Specular IOR Level", .06)
     h = n.math("MULTIPLY", dust, .10)
     h = n.math("ADD", h, n.math("MULTIPLY", lump, .10))
@@ -598,7 +600,7 @@ def engine(samples):
     return s
 
 
-def bake(style, censer, out, scale, only_ware=False):
+def bake(style, censer, out, scale, only_ware=False, only_ash=False):
     """贴图坐标用 App 自己的，所以烘好的图直接包得上去。"""
     out.mkdir(parents=True, exist_ok=True)
     s = bpy.context.scene
@@ -622,10 +624,6 @@ def bake(style, censer, out, scale, only_ware=False):
         s.cycles.samples = samples
         bpy.ops.object.bake(type=kind, margin=8, use_clear=True, **(value or {}))
         if value is not None: return np.array(image.pixels[:], "f4").reshape(size[1], size[0], 4)[..., :3]
-        if kind == "AO" and style in GLAZED:
-            # 光会钻进釉里再散出来，背光处没有那么黑。App 不算这个，就把遮蔽放浅。
-            px = np.array(image.pixels[:], "f4").reshape(-1, 4); px[:, :3] **= .55
-            image.pixels = px.reshape(-1)
         if not linear and style in LIFT:
             px = np.array(image.pixels[:], "f4").reshape(-1, 4); px[:, :3] = np.minimum(px[:, :3] * LIFT[style], 1)
             image.pixels = px.reshape(-1)
@@ -642,7 +640,7 @@ def bake(style, censer, out, scale, only_ware=False):
         one(o, skin, f"{name}_rough", (w, h), few, "EMIT", skin.maps["rough"])
         if "metal" in skin.maps: one(o, skin, f"{name}_metal", (w // 2, h // 2), few, "EMIT", skin.maps["metal"])
 
-    if not only_ware:
+    if not only_ware and not only_ash:
         # 桌面：屋里的柔光被炉子、瓶子挡掉多少。灯的直射影子由 App 实时画，所以只算差的那一份：
         # 真正的亮度 ÷ （有影子的灯光 + 没被挡的柔光）。
         size = (1024, 1024)
@@ -683,7 +681,7 @@ def bake(style, censer, out, scale, only_ware=False):
         for role, skin in build.skin.items():
             # 同名的几块共用一套图，烘第一块。
             maps(next(o for o in censer if o["role"] == role), skin, role)
-    for role, (o, skin) in build.ware.items():
+    for role, (o, skin) in () if only_ash else build.ware.items():
         # 盒盖会拿开，各烘各的，只算桌面挡住的。
         for x in bpy.data.objects:
             if x.name.startswith("part") or x in censer: x.hide_render = x is not o
@@ -757,6 +755,48 @@ def gloss(style, out, shots, samples):
         keep.filepath_raw = str(out / f"{style}_gloss_{shot}.png"); keep.file_format = "PNG"; keep.save()
 
 
+def scatter(style, censer, out, samples):
+    """釉里散出来、凹槽里来回弹的光：没有它，瓷就像实心的石头，槽里只剩一道黑影。
+
+    真正的漫射光，减去 App 自己会算的直射光（不散射、不反弹），剩下的绕一圈取平均，当成自发光贴回去。
+    """
+    s = bpy.context.scene; out.mkdir(parents=True, exist_ok=True)
+    s.cycles.samples = samples; s.cycles.use_denoising = False
+    tools = [o for o in bpy.data.objects if o.name.startswith("part") and o not in censer and not is_still(o)
+             and max(math.hypot(v.co.x, v.co.y) for v in o.data.vertices) >= .125]
+    for o in tools: o.hide_render = True
+    parts = [(role, next(o for o in censer if o["role"] == role), skin) for role, skin in build.skin.items()]
+    parts += [(role, o, skin) for role, (o, skin) in build.ware.items()]
+    for role, o, skin in parts:
+        w, h = (1024, 384) if role == "body" else (512, 256)
+        for x in bpy.data.objects: x.select_set(x is o)
+        bpy.context.view_layer.objects.active = o
+        def one(kind, **more):
+            image = bpy.data.images.new("scatter", w, h, float_buffer=True); image.colorspace_settings.name = "Non-Color"
+            t = skin.t.nodes.new("ShaderNodeTexImage"); t.image = image; skin.t.nodes.active = t
+            bpy.ops.object.bake(type=kind, margin=0, use_clear=True, **more)
+            px = np.array(image.pixels[:], "f4").reshape(h, w, 4)
+            return px[..., :3], px[..., 3] > 0
+        true, there = one("DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"})
+        skin.set("Subsurface Weight", 0)
+        flat, _ = one("DIFFUSE", pass_filter={"DIRECT", "COLOR"})
+        glow = skin.add("ShaderNodeEmission"); skin.link(skin.maps["color"], glow.inputs[0]); skin.link(glow.outputs[0], skin.out.inputs[0])
+        color, _ = one("EMIT")
+        skin.link(skin.bsdf.outputs[0], skin.out.inputs[0]); skin.set("Subsurface Weight", .55)
+        n = np.maximum(there.sum(1, keepdims=True), 1)
+        rows = np.clip(((true - flat) * there[..., None]).sum(1) / n, 0, 4)
+        mean = (color * there[..., None]).sum(1) / n
+        k = np.array([1, 2, 1]) / 4
+        rows = np.stack([np.convolve(np.pad(rows[:, c], 1, "edge"), k, "valid") for c in range(3)], 1)
+        px = rows[:, None] * color / np.maximum(mean[:, None], 1e-3)
+        print("散出来的光", role, "平均", rows.mean(0).round(3).tolist(), "最亮", rows.max(0).round(3).tolist(), "直射", flat[there].mean(0).round(3).tolist())
+        px = np.clip(px, 0, 1)
+        px = np.where(px <= .0031308, px * 12.92, 1.055 * px ** (1 / 2.4) - .055)
+        keep = bpy.data.images.new("keep", w, h); keep.colorspace_settings.name = "Non-Color"
+        keep.pixels = np.concatenate([px, np.ones((h, w, 1))], 2).astype("f4").reshape(-1)
+        keep.filepath_raw = str(out / f"{style}_{role}_scatter.png"); keep.file_format = "PNG"; keep.save()
+
+
 def bounce(style, censer, out, samples):
     """香灰映在炉子内壁上的光。炉子会转，光不跟着转，所以绕一圈取平均，再乘上底色的斑驳。
 
@@ -827,15 +867,16 @@ def studio(censer, eye, cam, s, width):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("dump"); a.add_argument("out")
-    a.add_argument("--censer", default="bo", choices=SKINS); a.add_argument("--shot", default="burn"); a.add_argument("--probe", action="store_true"); a.add_argument("--bake", action="store_true"); a.add_argument("--ware", action="store_true"); a.add_argument("--studio", action="store_true"); a.add_argument("--gloss", action="store_true"); a.add_argument("--bounce", action="store_true")
+    a.add_argument("--censer", default="bo", choices=SKINS); a.add_argument("--shot", default="burn"); a.add_argument("--probe", action="store_true"); a.add_argument("--bake", action="store_true"); a.add_argument("--ware", action="store_true"); a.add_argument("--ash", action="store_true"); a.add_argument("--studio", action="store_true"); a.add_argument("--gloss", action="store_true"); a.add_argument("--bounce", action="store_true"); a.add_argument("--scatter", action="store_true")
     a.add_argument("--samples", type=int, default=128); a.add_argument("--width", type=int, default=660)
     a.add_argument("--scale", type=float, default=1); a.add_argument("--exposure", type=float, default=0)
     o = a.parse_args(sys.argv[sys.argv.index("--") + 1:])
     censer = build(o.dump, o.censer)
     s = engine(o.samples)
-    if o.bake: return bake(o.censer, censer, Path(o.out), o.scale, o.ware)
+    if o.bake: return bake(o.censer, censer, Path(o.out), o.scale, o.ware, o.ash)
     cam = bpy.data.cameras.new("camera"); eye = bpy.data.objects.new("camera", cam); bpy.context.collection.objects.link(eye); s.camera = eye
     cam.clip_start = .005
+    if o.scatter: return scatter(o.censer, censer, Path(o.out), o.samples)
     if o.bounce: return bounce(o.censer, censer, Path(o.out), o.samples)
     if o.gloss: return gloss(o.censer, Path(o.out), ("rest", "work", "burn"), o.samples)
     if o.studio:

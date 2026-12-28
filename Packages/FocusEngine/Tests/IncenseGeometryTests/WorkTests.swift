@@ -5,7 +5,7 @@ import Testing
 /// 灰和粉的变化。手的路线用快速打篆那一套，也就同时检查了自动播放能不能把每一步做完。
 @Suite("灰与粉")
 struct WorkTests {
-    private static let blades: [AshBed.Blade] = [.disc(radius: 0.019), .disc(radius: 0.029), .fan(inner: 0.010, outer: 0.086, halfAngle: 0.27)]
+    private static let blades: [AshBed.Blade] = [.disc(radius: 0.019), .disc(radius: 0.029), .fan(inner: 0, outer: 0.086, halfAngle: 0.27)]
 
     private func walk(_ steps: Int, _ route: (Float) -> SIMD2<Float>, _ each: (SIMD2<Float>, SIMD2<Float>) -> Void) {
         for k in 1...steps { each(route(Float(k - 1) / Float(steps)), route(Float(k) / Float(steps))) }

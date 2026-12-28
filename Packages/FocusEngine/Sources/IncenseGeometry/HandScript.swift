@@ -4,7 +4,7 @@ import simd
 public enum HandScript {
     /// 拨灰：从外圈一圈圈绕进来，边走边左右拨。
     public static func stir(_ t: Float) -> SIMD2<Float> {
-        let turns: Float = 5.6
+        let turns: Float = 9
         let angle = t.squareRoot() * turns * 2 * .pi
         let r = 0.090 * (1 - t).squareRoot() + 0.0035 * sin(t * 260)
         return SIMD2(cos(angle), sin(angle)) * max(r, 0)

@@ -99,8 +99,8 @@ final class IncenseScene: RenderedStage {
 
     private var path = SealPattern.lian.path
     /// 香粉、烧完的灰各是一整条，用显示范围控制露出哪一段；火线附近一小段单独生成。
-    private var powder: (ridge: RidgeMesh, mesh: PartialMesh)?
-    private var burnt: (ridge: RidgeMesh, mesh: PartialMesh)?
+    private var powder: IncenseStrip?
+    private var burnt: IncenseStrip?
     private let zone = ModelEntity()
     private let incense = Entity()
 
@@ -166,7 +166,8 @@ final class IncenseScene: RenderedStage {
     private var ridgeStep: Float { BlenderTrial.isOn ? 0.0004 : 0.0006 }
     /// 烧完的灰：矮一点、松一点，还保持着原来的形状。
     private var burntShape: RidgeMesh.Shape {
-        RidgeMesh.Shape(width: state.look.mold.strokeWidth * 0.96, height: 0.0023, roughness: 1.7, crumbs: 0.10, seed: 1, isFine: BlenderTrial.isOn)
+        guard BlenderTrial.isOn else { return RidgeMesh.Shape(width: state.look.mold.strokeWidth * 0.96, height: 0.0023, roughness: 1.7, crumbs: 0.10, seed: 1) }
+        return RidgeMesh.Shape(width: state.look.mold.strokeWidth * 0.97, height: 0.0021, roughness: 1.35, crumbs: 0.10, seed: 1, isFine: true, slump: 0.5)
     }
 
     init(table: RitualTable) {
@@ -402,6 +403,7 @@ final class IncenseScene: RenderedStage {
             censer = CenserModels.make(new.censer, assets: assets)
             place(censer)
             if let trial = assets.trial {
+                trial.onDesk = new.censer
                 glossElevation = -1
                 if let baked = trial[new.censer] {
                     sharp.components.set(ImageBasedLightComponent(source: .single(baked.environment), intensityExponent: 0))
@@ -484,7 +486,8 @@ final class IncenseScene: RenderedStage {
         let flat = SurfaceMesh.disc(radius: Size.ashRadius, rings: 48, segments: 160) { AshBed.creep($0) }
         if let mesh = flat.resource(name: "ash") { place(ModelEntity(mesh: mesh, materials: [material])) }
 
-        let tint = UIColor(red: 0.98, green: 0.965, blue: 0.945, alpha: 1)
+        // 新做的灰更白，拨松了也还是同一种灰。
+        let tint = assets.trial == nil ? UIColor(red: 0.98, green: 0.965, blue: 0.945, alpha: 1) : UIColor(red: 1, green: 1, blue: 1, alpha: 1)
         let loose = FieldMesh(grid: table.ash.grid, radius: Size.ashRadius, material: assets.trial.map { BlenderTrial.tinted($0.loose, tint, tile: 2) } ?? assets.dust("loose", tint: tint, tile: [3, 3])) {
             simd_length($0) < Size.ashRadius
         }
@@ -504,19 +507,21 @@ final class IncenseScene: RenderedStage {
     private func buildIncense(_ style: PowderStyle, _ assets: SceneAssets) {
         isIncenseStale = false
         builtHaste = state.haste
-        powder?.mesh.entity.removeFromParent()
-        burnt?.mesh.entity.removeFromParent()
+        powder?.entity.removeFromParent()
+        burnt?.entity.removeFromParent()
         let t = style.tint
         let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
 
-        let raw = RidgeMesh(path: path, shape: powderShape, step: ridgeStep)
-        let rawMesh = PartialMesh(raw.surface, material: assets.trial.map { BlenderTrial.tinted($0.powder, tint) } ?? assets.dust("powder", tint: tint))
-        powder = (raw, rawMesh)
-        let ash = RidgeMesh(path: path, shape: burntShape, step: ridgeStep)
-        let ashMesh = PartialMesh(ash.surface, material: assets.trial?.burnt ?? assets.dust("burnt"))
-        burnt = (ash, ashMesh)
+        let trial = assets.trial
+        let raw = IncenseStrip(path: path, shape: powderShape, step: ridgeStep,
+                               material: trial.map { BlenderTrial.tinted($0.powder, tint) } ?? assets.dust("powder", tint: tint),
+                               skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(tint)] } ?? [])
+        let ash = IncenseStrip(path: path, shape: burntShape, step: ridgeStep,
+                               material: trial?.burnt ?? assets.dust("burnt"),
+                               skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(UIColor(red: 0.97, green: 0.96, blue: 0.95, alpha: 1), opacity: 0.35)] } ?? [])
+        (powder, burnt) = (raw, ash)
 
-        for entity in [rawMesh.entity, ashMesh.entity, zone] { incense.addChild(entity) }
+        for entity in [raw.entity, ash.entity, zone] { incense.addChild(entity) }
         Studio.receiveEnvironment(incense, from: ibl)
         built = nil
     }
@@ -533,15 +538,15 @@ final class IncenseScene: RenderedStage {
         }
         let p = shownProgress
         if p <= 0 && !state.isBurning {
-            powder.mesh.show(0..<powder.ridge.surface.indices.count)
-            burnt.mesh.show(0..<0)
+            powder.show([0...1])
+            burnt.show([])
             zone.isEnabled = false
             built = nil
             return
         }
         if p >= 1 {
-            powder.mesh.show(0..<0)
-            burnt.mesh.show(0..<burnt.ridge.surface.indices.count)
+            powder.show([])
+            burnt.show([0...1])
             zone.isEnabled = false
             built = nil
             return
@@ -556,8 +561,8 @@ final class IncenseScene: RenderedStage {
         let start = p - Size.zone * Size.zoneFront / length
         let end = p + Size.zone * (1 - Size.zoneFront) / length
         let lo = max(start, 0), hi = min(end, 1)
-        burnt.mesh.show(0..<burnt.ridge.indexOffset(at: lo, rounding: .up))
-        powder.mesh.show(powder.ridge.indexOffset(at: hi, rounding: .down)..<powder.ridge.surface.indices.count)
+        burnt.show([0...lo], under: [0...p], overlaps: true)
+        powder.show([hi...1], under: [p...1], overlaps: true)
 
         // 火线这一段：形状从灰过渡到粉，贴图按离火线的距离铺。
         func u(_ t: Float) -> Float { (lo + (hi - lo) * t - start) / (end - start) }
@@ -568,7 +573,7 @@ final class IncenseScene: RenderedStage {
             // 火线后面刚塌下去的一点凹陷。
             let dip = 0.10 * exp(-pow((u(t) - 0.70) / 0.09, 2))
             return .init(width: simd_mix(a.width, b.width, k), height: simd_mix(a.height, b.height, k) * (1 - dip),
-                         roughness: simd_mix(a.roughness, b.roughness, k) + dip * 5, crumbs: 0, seed: a.seed, isFine: a.isFine)
+                         roughness: simd_mix(a.roughness, b.roughness, k) + dip * 5, crumbs: 0, seed: a.seed, isFine: a.isFine, slump: simd_mix(a.slump, b.slump, k))
         }
         var surface = ridge.surface
         for i in surface.uvs.indices { surface.uvs[i].x = u(surface.uvs[i].x) }
@@ -585,22 +590,17 @@ final class IncenseScene: RenderedStage {
     }
 
     /// 上一炉留下的香篆：香箸拨到哪里，哪里就散进灰里。
-    private func showOldSeal(_ powder: (ridge: RidgeMesh, mesh: PartialMesh), _ burnt: (ridge: RidgeMesh, mesh: PartialMesh)) {
+    private func showOldSeal(_ powder: IncenseStrip, _ burnt: IncenseStrip) {
         let p = shownProgress
-        var ashes: [Range<Int>] = [], raw: [Range<Int>] = []
-        func add(_ list: inout [Range<Int>], _ ridge: RidgeMesh, _ a: Float, _ b: Float) {
-            guard b > a else { return }
-            let range = ridge.indexOffset(at: a)..<ridge.indexOffset(at: b)
-            if let last = list.last, last.upperBound == range.lowerBound { list[list.count - 1] = last.lowerBound..<range.upperBound } else { list.append(range) }
-        }
+        var ashes: [ClosedRange<Float>] = [], raw: [ClosedRange<Float>] = []
         let count = Float(table.isSealBroken.count)
         for (k, isBroken) in table.isSealBroken.enumerated() where !isBroken {
             let a = Float(k) / count, b = Float(k + 1) / count
-            add(&ashes, burnt.ridge, a, min(b, p))
-            add(&raw, powder.ridge, max(a, p), b)
+            if a < min(b, p) { ashes.append(a...min(b, p)) }
+            if max(a, p) < b { raw.append(max(a, p)...b) }
         }
-        burnt.mesh.show(ashes)
-        powder.mesh.show(raw)
+        burnt.show(ashes)
+        powder.show(raw)
         zone.isEnabled = false
         built = nil
     }

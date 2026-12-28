@@ -30,7 +30,8 @@ enum SceneDump {
     }
 
     private static func collect(_ entity: Entity, _ path: String, _ assets: SceneAssets, _ parts: inout [Part]) {
-        guard entity.isEnabled else { return }
+        // 粉脊脚下那几层是给 App 补的假影子，Blender 里自己会算。
+        guard entity.isEnabled, entity.name != "skirt" else { return }
         if let model = entity.components[ModelComponent.self] {
             let world = entity.transformMatrix(relativeTo: nil)
             func flat(_ v: [SIMD3<Float>], _ m: simd_float4x4, _ w: Float) -> Data {

@@ -13,16 +13,19 @@ public struct RidgeMesh: Sendable {
         /// 每个截面掉落的粉粒数（平均）。
         public var crumbs: Float
         public var seed: Int
-        /// 细做：截面更密，顶面刮平，肩上一粒粒地掉渣，脚下散得更开。
+        /// 细做：截面更密，顶面刮平，肩上一粒粒地掉渣；大小和模具的槽一样，起篆前后图案不变。
         public var isFine: Bool
+        /// 塌了多少：0 = 刚起篆，顶是平的；1 = 烧成灰，塌成圆圆的一条。只有细做时有用。
+        public var slump: Float
 
-        public init(width: Float, height: Float, roughness: Float, crumbs: Float, seed: Int = 1, isFine: Bool = false) {
+        public init(width: Float, height: Float, roughness: Float, crumbs: Float, seed: Int = 1, isFine: Bool = false, slump: Float = 0) {
             self.width = width
             self.height = height
             self.roughness = roughness
             self.crumbs = crumbs
             self.seed = seed
             self.isFine = isFine
+            self.slump = slump
         }
     }
 
@@ -37,11 +40,11 @@ public struct RidgeMesh: Sendable {
         [0.36, 0.98], [0.78, 0.92], [0.91, 0.68], [0.98, 0.26], [1.10, 0.06], [1.34, -0.03],
     ]
 
-    /// 细做的截面：顶上是平的，肩是一道棱，脚下拖着一层薄薄的散粉。
+    /// 细做的截面：顶上是平的，肩塌圆了，边坡一路斜到灰面。脚不能宽过模具的槽，不然一起篆图案就散开了。
     private static let fineSection: [SIMD2<Float>] = {
         let left: [SIMD2<Float>] = [
-            [-1.56, -0.04], [-1.36, 0.02], [-1.20, 0.06], [-1.09, 0.15], [-1.03, 0.36], [-0.99, 0.62],
-            [-0.955, 0.86], [-0.925, 0.955], [-0.87, 0.995], [-0.66, 1.0], [-0.42, 1.0], [-0.20, 1.0],
+            [-1.10, -0.03], [-1.05, 0.03], [-1.00, 0.11], [-0.95, 0.24], [-0.90, 0.41], [-0.845, 0.60],
+            [-0.785, 0.78], [-0.715, 0.91], [-0.63, 0.98], [-0.50, 1.0], [-0.34, 1.0], [-0.17, 1.0],
         ]
         return left + [[0, 1]] + left.reversed().map { [-$0.x, $0.y] }
     }()
@@ -75,8 +78,15 @@ public struct RidgeMesh: Sendable {
             let forward = isFine ? Self.easedDirection(path, at: s, window: 0.0016) : simd_normalize(ahead - behind)
             let side = SIMD2(-forward.y, forward.x)
 
-            // 整条路径的两头收成圆头。
-            let edge = min(s, path.length - s) / (shape.width * 0.5)
+            // 整条路径的两头收成圆头。细做时圆头伸到路径外面，和模具的槽一样长。
+            var edge = min(s, path.length - s) / (shape.width * 0.5)
+            if isFine {
+                edge *= 2
+                if edge < 1 {
+                    let out = (1 - edge) * shape.width * 0.5
+                    center = s < path.length / 2 ? path.point(at: 0) - forward * out : path.point(at: 1) + forward * out
+                }
+            }
             let taper = edge >= 1 ? 1 : max(1 - (1 - edge) * (1 - edge), 0).squareRoot()
 
             var unrolled: Float = 0
@@ -93,12 +103,14 @@ public struct RidgeMesh: Sendable {
                     let bite = Noise.value([s / 0.0016, c.x > 0 ? 31 : 13], seed: shape.seed + 33)
                     let reach = abs(c.x)
                     // 顶面是铲平的，只有粉粒的起伏；肩上缺一块少一块；脚下时远时近。
-                    let shoulder = max(1 - abs(reach - 0.93) / 0.12, 0)
-                    let foot = max((reach - 1.0) / 0.62, 0)
-                    y = c.y * shape.height * (1 + (0.012 * n1 + 0.012 * grain) * shape.roughness) * taper
-                    y -= shoulder * max(bite - 0.15, 0) * 0.30 * shape.height * shape.roughness * taper
+                    let shoulder = max(1 - abs(reach - 0.74) / 0.14, 0)
+                    let foot = max((reach - 0.90) / 0.20, 0)
+                    let dome = max(1 - pow(min(reach / 1.10, 1), 2.2), min(c.y, 0))
+                    let profile = c.y + (min(dome, c.y + 0.12) - c.y) * shape.slump
+                    y = profile * shape.height * (1 + (0.012 * n1 + 0.012 * grain) * shape.roughness) * taper
+                    y -= shoulder * max(bite - 0.15, 0) * 0.22 * shape.height * shape.roughness * taper
                     across = c.x * shape.width * 0.5 * (1 + (0.030 * n1 + 0.016 * n2 + 0.010 * grain) * shape.roughness) * taper
-                    across *= 1 + foot * (0.26 * slow + 0.10 * n2 + 0.12 * bite)
+                    across *= 1 + foot * (0.020 * slow + 0.025 * n2 + 0.020 * bite) * shape.roughness
                 }
                 let p = center + side * across
                 let p3 = SIMD3(p.x, y, p.y)
@@ -135,8 +147,42 @@ public struct RidgeMesh: Sendable {
     /// 进度 `fraction`（按整条路径算）对应的索引位置。
     /// - Parameter rule: 落在两个截面之间时往哪边取。要和相邻的一段接上时，取多一点，宁可重叠也不留缝。
     public func indexOffset(at fraction: Float, rounding rule: FloatingPointRoundingRule = .toNearestOrEven) -> Int {
-        let i = Int((min(max(fraction, 0), 1) * Float(stations - 1)).rounded(rule))
-        return indexOffsets[i]
+        let f = fraction <= 0 ? 0 : fraction >= 1 ? 1 : (fraction + overhang) / (1 + 2 * overhang)
+        return indexOffsets[Int((f * Float(stations - 1)).rounded(rule))]
+    }
+
+    /// 两头各伸出路径多远，按路径长度的几成算。
+    private var overhang: Float = 0
+
+    /// 贴在灰面上的一条带子，比粉脊宽，给脚下的细粉和贴地的暗影用。
+    /// 贴图上 0.5 是正中，1 是离路径 `reach` 的地方，两边、两头都按这个距离算；沿路径一格是 8 个 `reach`。
+    public init(skirtAlong path: IncensePath, reach: Float, height: Float, step: Float = 0.0006) {
+        overhang = reach / path.length
+        let count = Int(((path.length + 2 * reach) / step).rounded(.up)) + 1, k = 13
+        for i in 0..<count {
+            let s = -reach + (path.length + 2 * reach) * Float(i) / Float(count - 1)
+            let beyond = max(-s, s - path.length, 0)
+            let forward = Self.easedDirection(path, at: min(max(s, 0), path.length), window: 0.0016), side = SIMD2(-forward.y, forward.x)
+            let center = path.point(at: min(max(s / path.length, 0), 1)) + forward * (s < 0 ? s : beyond)
+            for j in 0..<k {
+                let x = Float(j) / Float(k - 1) * 2 - 1
+                let p = center + side * x * reach
+                let away = min((x * x + (beyond / reach) * (beyond / reach)).squareRoot(), 1)
+                surface.positions.append([p.x, height, p.y])
+                surface.normals.append([0, 1, 0])
+                surface.tangents.append([forward.x, 0, forward.y])
+                surface.bitangents.append([side.x, 0, side.y])
+                surface.uvs.append([s / (8 * reach), 0.5 + away / 2])
+            }
+        }
+        for i in 0..<count {
+            indexOffsets.append(surface.indices.count)
+            guard i < count - 1 else { break }
+            for j in 0..<(k - 1) {
+                let a = UInt32(i * k + j), c = UInt32((i + 1) * k + j)
+                surface.addQuad(a, a + 1, c + 1, c)
+            }
+        }
     }
 
     /// 前后 `window` 米里走向的平均。遇到尖角时一点点匀着转过去，外沿就是一段圆弧，不会切成一刀平的。
@@ -184,7 +230,7 @@ public struct RidgeMesh: Sendable {
         let forward = simd_normalize(path.point(at: (s + 0.0004) / path.length) - path.point(at: (s - 0.0004) / path.length))
         let sign: Float = r(0) < 0.5 ? -1 : 1
         // 细做时大多落在脚边，零星几粒滚得远。
-        let reach = shape.width * (shape.isFine ? 0.50 + 0.85 * r(1) * r(2) * r(7) + 0.16 * r(8) : 0.52 + 0.42 * r(1) * r(2))
+        let reach = shape.width * (shape.isFine ? 0.50 + 0.45 * r(1) * r(2) * r(7) + 0.08 * r(8) : 0.52 + 0.42 * r(1) * r(2))
         let c = path.point(at: s / path.length) + SIMD2(-forward.y, forward.x) * sign * reach
         let size = shape.isFine ? 0.00010 + 0.00026 * r(3) * r(4) : 0.00016 + 0.00030 * r(3) * r(4)
         let center = SIMD3(c.x, size * 0.35, c.y)
