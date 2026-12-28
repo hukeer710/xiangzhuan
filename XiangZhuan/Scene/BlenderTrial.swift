@@ -3,10 +3,11 @@ import ImageIO
 import RealityKit
 import UIKit
 
-/// 试验：炉子的皮、桌面的影子和反光、四周的屋子，都用 Blender 算好了带进来。见 `Tools/blender/scene.py`。
+/// 炉子的皮、桌面的影子和反光、四周的屋子，都用 Blender 算好了带进来。见 `Tools/blender/scene.py`。
 @MainActor
 final class BlenderTrial {
-    static let isOn = UserDefaults.standard.bool(forKey: "blenderTrial")
+    /// 平时一直开着。启动参数 `-blenderTrial 0` 换回原来的画面，对比用。
+    static let isOn = UserDefaults.standard.object(forKey: "blenderTrial") == nil || UserDefaults.standard.bool(forKey: "blenderTrial")
 
     /// 一只炉子自己的一套图。
     @MainActor struct Baked {
