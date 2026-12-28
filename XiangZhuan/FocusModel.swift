@@ -214,6 +214,8 @@ final class FocusModel {
     @ObservationIgnored private let notifications = NotificationScheduler()
     @ObservationIgnored private let liveActivity = LiveActivityController()
     @ObservationIgnored private var lifecycle: LifecycleMonitor?
+    /// 正被人划掉：只存档、记录，不再发通知，锁屏上的倒计时也直接撤掉。
+    @ObservationIgnored private var isQuitting = false
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var scheduledCompletion: Date?
@@ -227,8 +229,9 @@ final class FocusModel {
         session = Self.loadSession() ?? FocusSession()
         // 以前的记录够得上的印章，这时补发；打开印谱时一起展示。
         reviewChops()
-        // App 被系统杀掉后重新打开：当作"回来了"，让 Engine 判定离开期间发生了什么。
-        session.didReturn(at: .now)
+        // App 被系统杀掉后重新启动：先只看该烧完还是该灭。
+        // 是不是"回来了"等 `didBecomeActive` 再说：系统也可能只在后台启动它，那时人并没有回来。
+        session.tick(at: .now)
         ambience.onHeadphonesLost = { [weak self] in self?.isSoundOn = false }
         syncEffects(from: nil)
         table.use(SceneLook(loadout).tools)
@@ -242,11 +245,13 @@ final class FocusModel {
             didLock: { [weak self] now in self?.update { $0.didLock(at: now, signalDelay: LifecycleMonitor.lockSignalDelay) } },
             didBecomeActive: { [weak self] now in self?.update { $0.didReturn(at: now) } },
             willTerminate: { [weak self] in
-                // 香没烧完就被划掉，这一炉不算了：锁屏上的倒计时、排好的"烧完了"都要撤掉。
+                // 香没烧完就被划掉，这一炉就灭了：记下来，再打开时不会接着烧。
+                // 锁屏上的倒计时、排好的"烧完了"也都撤掉。
                 guard let self else { return }
                 switch session.phase {
                 case .burning, .away:
-                    notifications.cancelAll()
+                    isQuitting = true
+                    update { $0.didQuit(at: .now) }
                     liveActivity.endBeforeExit()
                 default: break
                 }
@@ -503,7 +508,7 @@ final class FocusModel {
     private func syncEffects(from oldPhase: FocusPhase?) {
         defer {
             syncSound()
-            liveActivity.sync(session.phase, gracePeriod: session.config.gracePeriod)
+            if !isQuitting { liveActivity.sync(session.phase, gracePeriod: session.config.gracePeriod) }
         }
         switch session.phase {
         case let .burning(_, end):
@@ -521,10 +526,7 @@ final class FocusModel {
             // 切走期间如果香灭了，就不该再收到"烧完了"。
             notifications.cancelCompletion()
             scheduledCompletion = nil
-            if case .burning = oldPhase {
-                notifications.warnNow()
-                startGraceWatch()
-            }
+            if case .burning = oldPhase { startGraceWatch() }
 
         case let .completed(result):
             let before = practice, couldQuick = canQuickRitual
@@ -541,7 +543,7 @@ final class FocusModel {
 
         case let .extinguished(result):
             records.save(result, loadout: loadout, isHandmade: isHandmade, tagID: tagID)
-            if case .away = oldPhase { notifications.notifyExtinguished() }
+            if case .away = oldPhase, !isQuitting { notifications.notifyExtinguished() }
             resetEffects()
 
         case .idle, .ritual:
@@ -573,6 +575,11 @@ final class FocusModel {
         graceTimer?.cancel()
         let verdict = Date.now.addingTimeInterval((session.graceRemaining(at: .now) ?? 0) + LifecycleMonitor.lockSignalDelay + 0.5)
         graceTimer = Task { [weak self] in
+            // 晚半秒再提醒。划掉 App 时也会先进后台，马上又没了；这时要是已经发了提醒，
+            // 系统会为了问它弹不弹，把刚划掉的 App 在后台重新叫起来。
+            try? await Task.sleep(for: .seconds(0.5))
+            guard !Task.isCancelled else { return }
+            self?.notifications.warnNow()
             // 通知偶尔收不到，所以自己也看着。
             while Date.now < verdict {
                 try? await Task.sleep(for: .seconds(0.5))
