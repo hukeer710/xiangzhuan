@@ -17,8 +17,9 @@ enum Studio {
     static func build(assets: SceneAssets) -> Entity {
         let studio = Entity()
 
-        var wood = assets.surface("wood", roughness: 1, tile: [5, 5])
-        wood.specular = 0.22
+        var wood = assets.surface("wood", tint: assets.trial == nil ? .white : UIColor(red: 1, green: 0.90, blue: 0.76, alpha: 1), roughness: 1, tile: [5, 5])
+        // 试验时反光是烘好的，另外盖一层，见 `BlenderTrial.gloss`。
+        wood.specular = .init(floatLiteral: assets.trial == nil ? 0.22 : 0)
         let desk = ModelEntity(mesh: .generatePlane(width: 3.6, depth: 3.6), materials: [wood])
         desk.position = [0.1, deskY, 0.13]
         studio.addChild(desk)
@@ -29,12 +30,15 @@ enum Studio {
             materials: [assets.overlay("contact", tint: .black, opacity: 0.9)]
         )
         contact.position.y = deskY + 0.0006
+        if let trial = assets.trial {
+            contact.model = ModelComponent(mesh: .generatePlane(width: BlenderTrial.patch, depth: BlenderTrial.patch), materials: [trial.shade])
+        }
         studio.addChild(contact)
 
         // 光池：离灯越远越暗，直到全黑，和屏幕外的黑接上。
         let vignette = ModelEntity(
             mesh: .generatePlane(width: 3.6, depth: 3.6),
-            materials: [assets.overlay("vignette", tint: .black, opacity: 1)]
+            materials: [assets.overlay("vignette", tint: .black, opacity: assets.trial == nil ? 1 : 0.65)]
         )
         vignette.position = [0, deskY + 0.0003, 0.02]
         studio.addChild(vignette)
@@ -42,7 +46,7 @@ enum Studio {
         let lamp = Entity()
         var light = SpotLightComponent(
             color: UIColor(red: 1, green: 0.86, blue: 0.69, alpha: 1),
-            intensity: 7200, innerAngleInDegrees: 6, outerAngleInDegrees: 23, attenuationRadius: 4
+            intensity: assets.trial == nil ? 7200 : 10500, innerAngleInDegrees: 6, outerAngleInDegrees: assets.trial == nil ? 23 : 34, attenuationRadius: 4
         )
         light.attenuationFalloffExponent = 2
         lamp.components.set(light)

@@ -59,6 +59,11 @@ final class IncenseScene: RenderedStage {
     /// 盘面和底下不转的盘座。
     private var plate = Entity(), plateBase = Entity()
     private let ibl = Entity()
+    /// 试验用：灯照原样亮的环境，只给金属照。
+    private let sharp = Entity()
+    /// 试验用：桌面反光，三个镜头各一层。
+    private var gloss: [ModelEntity] = []
+    private var glossElevation: Float = -1
     private var assets: SceneAssets?
     private var loading: Task<SceneAssets, Never>?
     private var state = SceneState()
@@ -153,11 +158,12 @@ final class IncenseScene: RenderedStage {
 
     /// 起篆后的粉脊。提得急，边就松散，脚下也多掉些粉。
     private var powderShape: RidgeMesh.Shape {
-        RidgeMesh.Shape(width: state.look.mold.strokeWidth, height: 0.0029, roughness: 1 + 0.8 * state.haste, crumbs: 0.34 + 0.5 * state.haste, seed: 1)
+        RidgeMesh.Shape(width: state.look.mold.strokeWidth, height: BlenderTrial.isOn ? 0.0025 : 0.0029, roughness: 1 + 0.8 * state.haste, crumbs: 0.34 + 0.5 * state.haste, seed: 1, isFine: BlenderTrial.isOn)
     }
+    private var ridgeStep: Float { BlenderTrial.isOn ? 0.0004 : 0.0006 }
     /// 烧完的灰：矮一点、松一点，还保持着原来的形状。
     private var burntShape: RidgeMesh.Shape {
-        RidgeMesh.Shape(width: state.look.mold.strokeWidth * 0.96, height: 0.0023, roughness: 1.7, crumbs: 0.10, seed: 1)
+        RidgeMesh.Shape(width: state.look.mold.strokeWidth * 0.96, height: 0.0023, roughness: 1.7, crumbs: 0.10, seed: 1, isFine: BlenderTrial.isOn)
     }
 
     init(table: RitualTable) {
@@ -195,9 +201,22 @@ final class IncenseScene: RenderedStage {
             ibl.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0))
         }
         root.addChild(ibl)
+        if let trial = assets.trial {
+            sharp.components.set(ImageBasedLightComponent(source: .single(trial.sharp), intensityExponent: 0))
+            root.addChild(sharp)
+            ibl.components.set(ImageBasedLightComponent(source: .single(trial.soft), intensityExponent: 0.75))
+        }
         let studio = Studio.build(assets: assets)
         Studio.receiveEnvironment(studio, from: ibl)
         root.addChild(studio)
+        if let trial = assets.trial {
+            gloss = trial.gloss.indices.map { i in
+                let layer = ModelEntity(mesh: .generatePlane(width: BlenderTrial.glossPatch, depth: BlenderTrial.glossPatch))
+                layer.position.y = Studio.deskY + 0.0009 + Float(i) * 0.0001
+                root.addChild(layer)
+                return layer
+            }
+        }
         bench.build(assets)
         buildAsh(assets)
         buildEmber(assets)
@@ -320,7 +339,7 @@ final class IncenseScene: RenderedStage {
                 let t = look.powder.tint
                 let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
                 let outline = powder.outline
-                let mesh = FieldMesh(grid: powder.grid, radius: powder.grid.half, material: assets.dust("powder", tint: tint, tile: [4.3, 4.3])) {
+                let mesh = FieldMesh(grid: powder.grid, radius: powder.grid.half, material: assets.trial.map { BlenderTrial.tinted($0.powder, tint, tile: 4.3) } ?? assets.dust("powder", tint: tint, tile: [4.3, 4.3])) {
                     outline.distance($0) < -0.002
                 }
                 spilled = mesh
@@ -361,6 +380,7 @@ final class IncenseScene: RenderedStage {
             censer.removeFromParent()
             censer = CenserModels.make(new.censer, assets: assets)
             place(censer)
+            if assets.trial != nil, new.censer == .bo { Studio.receiveEnvironment(censer, from: sharp) }
             crumbs?.lip = CenserModels.lip(new.censer)
             bench.setWare(new.censer, assets: assets)
         }
@@ -407,20 +427,40 @@ final class IncenseScene: RenderedStage {
         wake()
     }
 
+    #if DEBUG
+    func dumpIfAsked() { if let assets { SceneDump.writeIfAsked(root, assets: assets) } }
+    #endif
+
+    /// 镜头移动时，桌面的反光从一张换到另一张。
+    private func moveGloss(_ assets: SceneAssets) {
+        guard let trial = assets.trial else { return }
+        let forward = camera.orientation.act([0, 0, -1])
+        let elevation = asin(min(max(-forward.y, -1), 1)) * 180 / .pi
+        // 倒影是照着素铜钵炉烘的，别的炉子不能用。
+        let isOn = state.look.censer == .bo && !hasCustomCenser
+        for layer in gloss where !isOn { layer.isEnabled = false }
+        guard isOn, abs(elevation - glossElevation) > 0.05 || !gloss.contains(where: \.isEnabled) else { return }
+        glossElevation = elevation
+        for (i, weight) in trial.glossWeights(elevation: elevation).enumerated() {
+            gloss[i].isEnabled = weight > 0
+            if weight > 0 { gloss[i].model?.materials = [trial.glossMaterial(i, strength: weight)] }
+        }
+    }
+
     // MARK: - 香灰
 
     private func buildAsh(_ assets: SceneAssets) {
-        let material = assets.dust("ash")
+        let material = assets.trial?.ash ?? assets.dust("ash")
         let flat = SurfaceMesh.disc(radius: Size.ashRadius, rings: 48, segments: 160) { AshBed.creep($0) }
         if let mesh = flat.resource(name: "ash") { place(ModelEntity(mesh: mesh, materials: [material])) }
 
         let tint = UIColor(red: 0.98, green: 0.965, blue: 0.945, alpha: 1)
-        let loose = FieldMesh(grid: table.ash.grid, radius: Size.ashRadius, material: assets.dust("loose", tint: tint, tile: [3, 3])) {
+        let loose = FieldMesh(grid: table.ash.grid, radius: Size.ashRadius, material: assets.trial.map { BlenderTrial.tinted($0.loose, tint, tile: 2) } ?? assets.dust("loose", tint: tint, tile: [3, 3])) {
             simd_length($0) < Size.ashRadius
         }
         looseAsh = loose
         place(loose.entity)
-        let crumbs = RimCrumbs(count: 900, material: assets.dust("loose", tint: tint))
+        let crumbs = RimCrumbs(count: 900, material: assets.trial.map { BlenderTrial.tinted($0.loose, tint) } ?? assets.dust("loose", tint: tint))
         self.crumbs = crumbs
         place(crumbs.entity)
     }
@@ -439,11 +479,11 @@ final class IncenseScene: RenderedStage {
         let t = style.tint
         let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
 
-        let raw = RidgeMesh(path: path, shape: powderShape)
-        let rawMesh = PartialMesh(raw.surface, material: assets.dust("powder", tint: tint))
+        let raw = RidgeMesh(path: path, shape: powderShape, step: ridgeStep)
+        let rawMesh = PartialMesh(raw.surface, material: assets.trial.map { BlenderTrial.tinted($0.powder, tint) } ?? assets.dust("powder", tint: tint))
         powder = (raw, rawMesh)
-        let ash = RidgeMesh(path: path, shape: burntShape)
-        let ashMesh = PartialMesh(ash.surface, material: assets.dust("burnt"))
+        let ash = RidgeMesh(path: path, shape: burntShape, step: ridgeStep)
+        let ashMesh = PartialMesh(ash.surface, material: assets.trial?.burnt ?? assets.dust("burnt"))
         burnt = (ash, ashMesh)
 
         for entity in [rawMesh.entity, ashMesh.entity, zone] { incense.addChild(entity) }
@@ -492,13 +532,13 @@ final class IncenseScene: RenderedStage {
         // 火线这一段：形状从灰过渡到粉，贴图按离火线的距离铺。
         func u(_ t: Float) -> Float { (lo + (hi - lo) * t - start) / (end - start) }
         let fresh = powderShape, spent = burntShape
-        let ridge = RidgeMesh(path: path, range: lo...hi, shape: fresh, textureLength: nil) { t in
+        let ridge = RidgeMesh(path: path, range: lo...hi, shape: fresh, step: ridgeStep, textureLength: nil) { t in
             let k = min(max((u(t) - 0.45) / 0.42, 0), 1)
             let a = spent, b = fresh
             // 火线后面刚塌下去的一点凹陷。
             let dip = 0.10 * exp(-pow((u(t) - 0.70) / 0.09, 2))
             return .init(width: simd_mix(a.width, b.width, k), height: simd_mix(a.height, b.height, k) * (1 - dip),
-                         roughness: simd_mix(a.roughness, b.roughness, k) + dip * 5, crumbs: 0, seed: a.seed)
+                         roughness: simd_mix(a.roughness, b.roughness, k) + dip * 5, crumbs: 0, seed: a.seed, isFine: a.isFine)
         }
         var surface = ridge.surface
         for i in surface.uvs.indices { surface.uvs[i].x = u(surface.uvs[i].x) }
@@ -591,6 +631,7 @@ final class IncenseScene: RenderedStage {
         }
         #endif
         bench.step(dt, state: state, table: table, eye: camera.position)
+        moveGloss(assets)
         if state.step == .loosenAsh, state.showsIncense { showIncense() }
         if state.isBurning {
             let target = Float(min(max(state.burnProgress, 0), 1))

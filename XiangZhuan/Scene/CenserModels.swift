@@ -138,6 +138,7 @@ enum CenserModels {
             [0.1100, 0.0098], [0.1106, 0.0112], [0.1106, 0.0136], [0.1092, 0.0162], [0.1062, 0.0174], [0.1030, 0.0164],
             [0.1008, 0.0130], [0.0996, 0.0070], [0.0990, 0.0], [0.0990, -0.0140],
         ], .bo, assets))
+        if let trial = assets.trial, let body = censer.children.first as? ModelEntity { body.model?.materials = [trial.bronze] }
     }
 
     /// 桥耳宣炉：侈口束颈，腹往下坠，三只乳足；两耳像小桥，从口沿上拱起来。

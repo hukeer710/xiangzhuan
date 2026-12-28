@@ -13,6 +13,8 @@ final class SceneAssets {
     private var weathered: [(key: String, material: PhysicallyBasedMaterial)] = []
     private var rasters: [String: Raster] = [:]
     let environment: EnvironmentResource?
+    /// 试验：用 Blender 烘出来的铜炉和屋子（启动参数 `-blenderTrial 1`）。没打开时是空的。
+    let trial: BlenderTrial?
     /// 叠加发光用的材质程序：火点的光晕只会让画面变亮，不会遮住东西。
     private let additive: UnlitMaterial.Program
 
@@ -36,7 +38,8 @@ final class SceneAssets {
         var descriptor = UnlitMaterial.Program.Descriptor()
         descriptor.blendMode = .add
         additive = await UnlitMaterial.Program(descriptor: descriptor)
-        environment = try? await EnvironmentResource(equirectangular: Studio.environmentImage())
+        trial = await BlenderTrial.load(additive: additive)
+        if let trial { environment = trial.soft } else { environment = try? await EnvironmentResource(equirectangular: Studio.environmentImage()) }
         for name in Self.colors { await load(name, "jpg", .color) }
         for name in Self.alphas { await load(name, "png", .color) }
         for name in Self.normals { await load(name, "png", .normal) }
@@ -62,6 +65,11 @@ final class SceneAssets {
         d.tAddressMode = clamp ? .clampToEdge : .repeat
         return .init(resource, sampler: .init(d))
     }
+
+    #if DEBUG
+    /// 这张贴图叫什么。`SceneDump` 用。
+    func name(of texture: TextureResource) -> String? { textures.first { $0.value == texture }?.key ?? trial?.name(of: texture) }
+    #endif
 
     // MARK: - 材质
 
