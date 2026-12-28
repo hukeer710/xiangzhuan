@@ -201,12 +201,13 @@ def powder():
     save_normal("burnt_normal", g2 * 0.7 - crack * 1.0, 2.0)
 
 
-# 四种香粉的颜色，要和 Appearance.powder 保持一致。
+# 五种香粉的颜色，要和 Appearance.powder 保持一致。
 POWDERS = {
     "cypress": (0.49, 0.32, 0.20),
     "sandal": (0.64, 0.31, 0.19),
     "agar": (0.30, 0.205, 0.145),
     "amber": (0.72, 0.45, 0.15),
+    "jiangzhen": (0.42, 0.17, 0.21),
 }
 
 
@@ -306,6 +307,21 @@ def ru():
     col = mix(col, lin(0.40, 0.42, 0.38), big * 0.42)
     col = mix(col, lin(0.47, 0.54, 0.53), small * 0.30)
     save_color("ru_color", col, 92)
+
+
+def jun():
+    """月白釉：乳浊的白里透着一层天蓝，浓淡像薄云，几乎看不出边界。循环。"""
+    n = 1024
+    cloud, soft, fine = noise(n, n, 1, 5, 1.6), noise(n, n, 3, 24, 1.3), noise(n, n, 40, 300, 0.6)
+    col = mix(np.broadcast_to(lin(0.69, 0.79, 0.86), (n, n, 3)), lin(0.83, 0.88, 0.90), np.clip(0.50 + 0.40 * cloud + 0.18 * soft, 0, 1))
+    col = col * (1 + 0.012 * fine)[..., None]
+    save_color("jun_color", col, 92)
+    # 炉身用的：一格两瓣，瓣沟里积釉，蓝得深一点；瓣的正中鼓起来，釉薄发白。
+    u, _ = grid(n, n)
+    off = np.abs((u * 2) % 1 - 0.5) / 2 * 2      # 离瓣沟多远，0...0.5
+    col = mix(col, col * lin(0.80, 0.90, 0.97) / lin(1, 1, 1), np.exp(-(off / 0.10) ** 2) * 0.75)
+    col = mix(col, lin(0.92, 0.93, 0.91), smooth(0.25, 0.5, off) * 0.35)
+    save_color("jun_petal", col, 92)
 
 
 # 缠枝纹的一个循环：一条波状主茎，两朵宝相花一正一反。毫米。
@@ -791,6 +807,37 @@ def enamel():
     save_normal("enamel_normal", blur(wire.astype(np.float32), 0.8) * 1.0 + 0.10 * noise(n, n, 20, 90, 0.6) * (1 - wire), 1.2)
 
 
+def leaf():
+    """荷叶盘面：青瓷釉，叶脉从叶心散出去，快到边上分两次叉。脉上釉薄发白，脉间釉厚发深。"""
+    n = 1536
+    r, a = polar(n)
+    bend = noise(n, n, 1, 5, 1.6) * 0.010 * smooth(0.10, 0.6, r)
+    a = (a + bend) % 1
+    count = 19
+
+    def vein(d, wide):
+        half = wide * (1 - 0.62 * np.clip(r, 0, 1)) + 0.0012
+        return np.exp(-(d / half) ** 2)
+    # 先一根，到 0.60 分成两根，到 0.80 每根再分成两根。
+    t = np.abs((a * count) % 1 - 0.5)
+    first = 0.17 * smooth(0.60, 1.08, r) ** 0.8
+    second = 0.075 * smooth(0.80, 1.10, r) ** 0.8
+    d = np.abs(np.abs(t - first) - second) / count * 2 * np.pi * r
+    trunk = vein(d, 0.0085) * smooth(0.05, 0.10, r)
+    # 两条主脉之间的细网。
+    net = (1 - smooth(0.0008, 0.0026, crackle(n, n, 900, 53))) * smooth(0.16, 0.30, r)
+    heart = np.exp(-(r / 0.055) ** 2)
+    ridge = np.clip(trunk + heart, 0, 1)
+    cloud = noise(n, n, 1, 8, 1.4)
+    body, deep, thin = lin(0.53, 0.71, 0.63), lin(0.32, 0.54, 0.47), lin(0.84, 0.89, 0.79)
+    col = mix(np.broadcast_to(body, (n, n, 3)), deep, np.clip(0.34 + 0.35 * cloud + 0.30 * (1 - blur(ridge, 14) * 2.2), 0, 0.85))
+    col = mix(col, thin, net * 0.045)
+    col = mix(col, thin, ridge * 0.72)
+    col = mix(col, thin, smooth(0.975, 1.0, r) * 0.7)
+    save_color("leaf_color", col, 92)
+    save_normal("leaf_normal", blur(ridge, 2.0) * 1.0 + blur(net, 1.2) * 0.10 + 0.05 * cloud, 5.0)
+
+
 # ---------- 光和烟 ----------
 
 def light():
@@ -857,6 +904,7 @@ def paste():
 GROUPS = dict(wood=wood, ash=ash, loose=loose, powder=powder, ember=ember, bronze=bronze,
               ru=ru, gilt=gilt, metal=metal, honed=honed, bamboo=bamboo, feather=feather, peacock=peacock, light=light,
               crane=crane, pheasant=pheasant, pearl=pearl, jade=jade, gourd=gourd, marble=marble, luodian=luodian, enamel=enamel, grain=grain,
+              jun=jun, leaf=leaf,
               xuan=xuan, paste=paste)
 
 if __name__ == "__main__":

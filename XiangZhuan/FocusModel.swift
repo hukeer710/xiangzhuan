@@ -74,7 +74,12 @@ final class FocusModel {
     private(set) var chopTally: [String: Int] = [:]
 
     /// 进度跟着日子走，过了一天要重算。回到 App、打开印谱时各叫一次。
-    func reviewChops() { note(records.reviewChops()) }
+    func reviewChops() {
+        let review = records.reviewChops()
+        note(review)
+        // 补发了印章，跟着它来的收藏品也有了。
+        if !review.fresh.isEmpty { finished = records.practice() }
+    }
 
     private func note(_ review: ChopBook.Review) { chopTally = review.tally }
 
@@ -494,12 +499,13 @@ final class FocusModel {
         case let .completed(result):
             let before = practice, couldQuick = canQuickRitual
             if records.save(result, loadout: loadout, isHandmade: isHandmade) {
-                finished = records.practice()
-                newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map { $0.category == .mold ? "\($0.name)篆" : $0.name }
-                if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
+                // 先看得了哪些印章，有的收藏品跟着印章来。
                 let review = records.reviewChops()
                 note(review)
                 newChops = review.fresh
+                finished = records.practice()
+                newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map(\.spokenName)
+                if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
             }
             resetEffects()
 

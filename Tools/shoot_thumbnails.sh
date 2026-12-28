@@ -20,9 +20,9 @@ shoot() {
   xcrun simctl io "$UDID" screenshot "$TMP/$1.png" >/dev/null 2>&1
 }
 
-for c in bo qiaoer li ru youer gilt; do shoot "censer.$c" "rough"; done
-for p in cypress sandal agar amber; do shoot "incense.$p" "ready mold.ruyi"; done
-for t in ebony brass luodian marble enamel; do shoot "turntable.$t" "rough show=turntable"; done
+for c in bo qiaoer li ru youer gilt jun; do shoot "censer.$c" "rough"; done
+for p in cypress sandal agar amber jiangzhen; do shoot "incense.$p" "ready mold.ruyi"; done
+for t in ebony brass luodian marble enamel lotus; do shoot "turntable.$t" "rough show=turntable"; done
 for t in plain bamboo ebony twist chain jade; do shoot "chopsticks.$t" "ready show=chopsticks"; done
 for t in round fan begonia lotus celadon ginkgo; do shoot "tamper.$t" "ready show=tamper"; done
 for t in goose crane brush pheasant peacock whisk; do shoot "feather.$t" "ready show=feather"; done

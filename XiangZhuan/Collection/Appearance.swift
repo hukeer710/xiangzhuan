@@ -11,11 +11,11 @@ struct Tint: Equatable, Sendable {
 // 下面每个枚举对应一类收藏品，名字就是收藏品 id 的后半截，第一个是默认款。
 
 /// 炉子的款式。造型和材质在 `CenserModels` 里。
-enum CenserStyle: String, CaseIterable, Sendable { case bo, qiaoer, li, ru, youer, gilt }
+enum CenserStyle: String, CaseIterable, Sendable { case bo, qiaoer, li, ru, youer, gilt, jun }
 
 /// 香粉的种类。名字对应贴图 `ember_xxx`。
 enum PowderStyle: String, CaseIterable, Sendable {
-    case cypress, sandal, agar, amber
+    case cypress, sandal, agar, amber, jiangzhen
 
     /// 改颜色时要同步改 `Tools/bake_textures.py` 里的 POWDERS，再重做 ember 贴图。
     var tint: Tint {
@@ -24,13 +24,14 @@ enum PowderStyle: String, CaseIterable, Sendable {
         case .sandal: Tint(r: 0.64, g: 0.31, b: 0.19)
         case .agar: Tint(r: 0.30, g: 0.205, b: 0.145)
         case .amber: Tint(r: 0.72, g: 0.45, b: 0.15)
+        case .jiangzhen: Tint(r: 0.42, g: 0.17, b: 0.21)
         }
     }
 }
 
 /// 转盘。
 enum TurntableStyle: String, CaseIterable, Sendable {
-    case ebony, brass, luodian, marble, enamel
+    case ebony, brass, luodian, marble, enamel, lotus
     /// 盘子有多沉。用力一拨再松手，乌木盘滑半圈，铜盘滑一圈，珐琅盘将近两圈。
     var glide: Float {
         switch self {
@@ -39,6 +40,7 @@ enum TurntableStyle: String, CaseIterable, Sendable {
         case .luodian: 1.4
         case .marble: 1.7
         case .enamel: 2.0
+        case .lotus: 1.5
         }
     }
 }
@@ -202,7 +204,7 @@ extension SealPattern {
         switch self {
         case .yun, .ruyi, .lian, .mei, .shou, .fu: .brass
         case .hulu, .tong, .shidi, .xi, .lu, .baike: .silver
-        case .tao, .xing, .shan, .die, .ju, .bianfu, .haishui, .xue, .huiwen, .pan, .baoxiang, .wugeng: .black
+        case .tao, .xing, .shan, .die, .ju, .bianfu, .haishui, .xue, .huiwen, .pan, .baoxiang, .wugeng, .xinggui: .black
         }
     }
 }

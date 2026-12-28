@@ -59,7 +59,7 @@ struct CollectionView: View {
             Text(shown.name).textLevel(.hero)
             HStack(spacing: Gap.tight) {
                 if hint != nil { Image(systemName: "lock.fill").imageScale(.small) }
-                Text(hint ?? (shown.minutes.map { "\($0.lowerBound)–\($0.upperBound) 分钟 · " } ?? "") + shown.detail)
+                Text(hint ?? shown.minutes.map { "\($0.lowerBound)–\($0.upperBound) 分钟" } ?? shown.detail ?? "")
                     // 平时只占一行，换一件时下面不会上下跳；字调得很大时一行放不下，才折行。
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
             }
