@@ -15,7 +15,7 @@ final class SceneAssets {
     let environment: EnvironmentResource?
     /// 印章页、印章照片用的光。试验版把书案的环境光换暗了，印章要一直明亮，所以单独留着。
     let studio: EnvironmentResource?
-    /// 试验：用 Blender 烘出来的铜炉和屋子（启动参数 `-blenderTrial 1`）。没打开时是空的。
+    /// 用 Blender 烘出来的炉子和屋子。启动参数 `-blenderTrial 0` 关掉时是空的。
     let trial: BlenderTrial?
     /// 叠加发光用的材质程序：火点的光晕只会让画面变亮，不会遮住东西。
     private let additive: UnlitMaterial.Program

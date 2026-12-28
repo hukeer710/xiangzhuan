@@ -16,7 +16,7 @@ shoot() {
   [[ "$1" =~ $ONLY ]] || return 0
   xcrun simctl terminate "$UDID" com.example.xiangzhuan 2>/dev/null || true
   xcrun simctl launch "$UDID" com.example.xiangzhuan -scenePreview "clean $1 $2" >/dev/null
-  sleep 4
+  sleep 9 # 烘好的图要多加载一会儿
   xcrun simctl io "$UDID" screenshot "$TMP/$1.png" >/dev/null 2>&1
 }
 
