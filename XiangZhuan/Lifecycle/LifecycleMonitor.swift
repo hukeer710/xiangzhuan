@@ -1,6 +1,6 @@
 import UIKit
 
-/// 把系统的前后台和锁屏通知翻译成三个事件：切走、锁屏、回来。
+/// 把系统的前后台和锁屏通知翻译成四个事件：切走、锁屏、回来、被划掉。
 ///
 /// 每个事件都带上通知到达时的时间点。判断逻辑全部在 FocusEngine 里，这里只负责转发。
 @MainActor
@@ -12,6 +12,8 @@ final class LifecycleMonitor {
         var didLock: (_ now: Date) -> Void
         /// 回到前台。
         var didBecomeActive: (_ now: Date) -> Void
+        /// 被人从多任务里划掉，马上就没了。App 要是已经被系统挂起，收不到这个。
+        var willTerminate: () -> Void
     }
 
     /// 系统锁屏后多久才锁上加密数据。iPhone 17 Pro Max（iOS 27.2）上量到 10.2 秒。
@@ -46,6 +48,7 @@ final class LifecycleMonitor {
             observe(UIApplication.didBecomeActiveNotification) { now in
                 handlers.didBecomeActive(now)
             },
+            observe(UIApplication.willTerminateNotification) { _ in handlers.willTerminate() },
         ]
     }
 }

@@ -89,7 +89,7 @@ struct ContentView: View {
         .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
             Button("知道了") {}
         } message: {
-            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 分辨不出锁屏和切走，锁屏超过 10 秒香也会熄灭。")
+            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 分辨不出锁屏和切走，锁屏超过 15 秒香也会熄灭。")
         }
     }
 
@@ -132,7 +132,7 @@ struct ContentView: View {
     @ViewBuilder private var controls: some View {
         switch focus.phase {
         case .idle:
-            Button("开始打香篆") { focus.beginRitual() }
+            Button("开始") { focus.beginRitual() }
                 .fontWeight(.semibold)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

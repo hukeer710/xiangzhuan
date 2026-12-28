@@ -43,7 +43,7 @@ def grains(rng, n, count, small, big):
     return height, owner
 
 
-BURNT = (.915, .905, .89)       # 烧成的灰，乘上颗粒的明暗后比底灰略深
+BURNT = (.745, .705, .655)      # 烧成的灰：木头粉烧出来的，浅灰偏褐，比底下洗过、筛过的白灰略深
 
 
 def lin(*c): return np.array(c, "f4") ** 2.2
@@ -76,14 +76,14 @@ def powder():
 
 
 def burnt():
-    """香篆烧成的灰：香粉有多细，灰只会更细。又白又酥，比底下压平的灰略深一点，只有很浅的细裂纹。"""
+    """香篆烧成的灰：香粉有多细，灰只会更细。又松又酥，比底下压平的灰深一点、暖一点，只有很浅的细裂纹。"""
     rng = np.random.default_rng(8); n = 1024
     fine, a = grains(rng, n, 70000, .0014, .0036)     # 0.06 到 0.14 毫米，比香粉的粒细
     crack = 1 - smooth(0, .07, np.abs(noise(rng, n, 5, 40, 1.0)))
     lump = noise(rng, n, 4, 30, 1.2)
     tone = .84 + .10 * a + .13 * fine + .022 * lump
     col = lin(*BURNT) * tone[..., None]
-    col = mix(col, lin(.60, .59, .575), crack * .30)
+    col = mix(col, lin(.50, .47, .44), crack * .30)
     save("burnt_fine", col, fine * .55 + lump * .16 - crack * .22, 1.9)
 
 
@@ -92,7 +92,7 @@ def ember():
     here = Path(__file__).resolve().parents[2] / "XiangZhuan" / "Textures"
     burnt = np.asarray(Image.open(here / "burnt_fine_color.jpg").convert("RGB"), "f4") / 255
     goal = (burnt ** 2.2).mean((0, 1))
-    for wood in ("sandal", "agar", "cypress", "amber"):
+    for wood in ("sandal", "agar", "cypress", "amber", "jiangzhen"):
         c = (np.asarray(Image.open(here / f"ember_{wood}.jpg").convert("RGB"), "f4") / 255) ** 2.2
         h, w = c.shape[:2]
         rng = np.random.default_rng(11)
@@ -119,6 +119,24 @@ def loose():
     save("loose_fine", col, h, 1.15)
 
 
+def satin():
+    """篆模板面的车床纹，一格 20 厘米：一圈圈的细丝，圆心在格子的角上。只要粗糙度和起伏，颜色和光带由 App 给。"""
+    rng = np.random.default_rng(5); n = 2048
+    c = ((np.arange(n) + .5) / n + .5) % 1 - .5
+    x, y = np.meshgrid(c, c); r = np.hypot(x, y)
+    def rings(v): return np.interp(r * n, np.arange(n), v[:n]).astype("f4")
+    line = rings(rng.standard_normal(n)); line *= .75 + .25 * noise(rng, n, 2, 12, .8)      # 每一圈不是从头到尾一样深
+    broad = rings(np.convolve(rng.standard_normal(n + 60), np.hanning(41), "same")); broad /= broad.std()
+    h = noise(rng, n, 3, 9, 1.2)
+    def unit(dx, dy, slope): k = slope / np.sqrt((dx ** 2 + dy ** 2).mean()); return dx * k, dy * k
+    wx, wy = unit((np.roll(h, -1, 1) - np.roll(h, 1, 1)) * .5, (np.roll(h, 1, 0) - np.roll(h, -1, 0)) * .5, .018)      # 板子没有绝对平的
+    lx, ly = unit(x / np.maximum(r, 1e-4) * line, -y / np.maximum(r, 1e-4) * line, .045)
+    rough = .41 + .015 * np.clip(line, -2, 2) + .015 * broad + .019 * noise(rng, n, 3, 40, 1.4)
+    Image.fromarray((np.clip(rough, 0, 1) * 255 + .5).astype("u1")).save(OUT / "kit_mold_rough.png")
+    v = np.stack([-wx - lx, -wy - ly, np.ones_like(x)], -1); v /= np.linalg.norm(v, axis=-1, keepdims=True)
+    Image.fromarray(((v * .5 + .5) * 255 + .5).astype("u1")).save(OUT / "kit_mold_normal.png")
+
+
 def skirt():
     """粉脊脚下的一条：越往外越稀的细粉，和贴着灰面的暗影。横着是沿粉脊走，左右接得上；竖着 0 和 1 是最外面。
 
@@ -140,5 +158,5 @@ def skirt():
     Image.fromarray((flat * 255 + .5).astype("u1")).save(OUT / "skirt_shade.png", optimize=True)
 
 
-todo = dict(powder=powder, burnt=burnt, loose=loose, skirt=skirt, ember=ember)
+todo = dict(powder=powder, burnt=burnt, loose=loose, skirt=skirt, ember=ember, satin=satin)
 for name in sys.argv[2:] or todo: todo[name]()

@@ -18,6 +18,10 @@ enum Studio {
         let studio = Entity()
 
         var wood = assets.surface("wood", tint: assets.trial == nil ? .white : UIColor(red: 1, green: 0.90, blue: 0.76, alpha: 1), roughness: 1, tile: [5, 5])
+        if let fine = assets.trial?.wood {
+            wood.baseColor.texture = fine
+            wood.normal = .init(texture: nil)
+        }
         // 试验时反光是烘好的，另外盖一层，见 `BlenderTrial.gloss`。
         wood.specular = .init(floatLiteral: assets.trial == nil ? 0.22 : 0)
         let desk = ModelEntity(mesh: .generatePlane(width: 3.6, depth: 3.6), materials: [wood])

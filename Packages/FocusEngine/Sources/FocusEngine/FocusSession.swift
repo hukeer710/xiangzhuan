@@ -7,7 +7,7 @@ public struct FocusConfig: Equatable, Sendable, Codable {
     /// 切走后多久内回来不算离开。
     public var gracePeriod: TimeInterval
 
-    public init(burnDuration: TimeInterval = 25 * 60, gracePeriod: TimeInterval = 10) {
+    public init(burnDuration: TimeInterval = 25 * 60, gracePeriod: TimeInterval = 15) {
         self.burnDuration = burnDuration
         self.gracePeriod = gracePeriod
     }
@@ -112,7 +112,7 @@ public struct FocusSession: Equatable, Sendable, Codable {
     /// - 先进后台：已经被判为切走，只要还在宽限期内就撤回
     ///
     /// - Parameter signalDelay: 信号比真正锁屏晚了多少秒。系统要等加密数据锁上才通知，
-    ///   真机上约晚 10 秒，和宽限期一样长；不扣掉的话，信号到的时候香已经被判灭了。
+    ///   真机上约晚 10 秒，宽限期已经用掉一大半；不扣掉的话，信号再晚一点，香就被判灭了。
     public mutating func didLock(at now: Date, signalDelay: TimeInterval = 0) {
         var lockedAt = now.addingTimeInterval(-signalDelay)
         if case let .away(_, _, leftAt) = phase { lockedAt = max(lockedAt, leftAt) }

@@ -118,7 +118,36 @@ struct CollectionTests {
         #expect(Unlocks.next(Practice())?.id == "spoon.willow" || Unlocks.next(Practice())?.id == "mold.hulu")
         #expect(Unlocks.next(Practice(completed: 4, handmade: 0, minutes: 40, perMold: ["mold.yun": 4]))?.id == "mold.hulu")
         let all = Practice(completed: 999, handmade: 999, minutes: 99999, perMold: Dictionary(uniqueKeysWithValues: Catalog.items(in: .mold).map { ($0.id, 99) }))
-        #expect(Unlocks.next(all) == nil)
+        // 跟着印章来的说不准要多久，别的都有了才提。
+        guard case .chop = Unlocks.next(all)?.rule else { Issue.record("最后剩下的应该是跟着印章来的"); return }
+        var every = all
+        every.chops = Set(ChopBook.all.map(\.id))
+        #expect(Unlocks.next(every) == nil)
+    }
+
+    @Test func 得到印章才有的四件() throws {
+        let rewards = ["days": "mold.xinggui", "unbroken": "incense.jiangzhen", "moon": "censer.jun", "rain": "turntable.lotus"]
+        #expect(Catalog.all.filter { if case .chop = $0.rule { true } else { false } }.count == rewards.count)
+        // 别的都做到头了，没有印章也不给。
+        let busy = Practice(completed: 9999, handmade: 9999, minutes: 999_999)
+        for (chop, id) in rewards {
+            let item = try item(id)
+            #expect(Unlocks.reward(of: chop) == item)
+            #expect(!Unlocks.isUnlocked(item, busy))
+            var earned = busy
+            earned.chops = [chop]
+            #expect(Unlocks.isUnlocked(item, earned))
+            #expect(Unlocks.hint(for: item, earned) == nil)
+            #expect(Unlocks.newlyUnlocked(from: busy, to: earned) == [item])
+        }
+        #expect(Unlocks.hint(for: try item("mold.xinggui"), busy) == "得到「七日」印后解锁")
+    }
+
+    @Test func 只给提示的印章_收藏柜里也不说破() throws {
+        let hint = try #require(Unlocks.hint(for: try item("turntable.lotus"), Practice()))
+        #expect(hint == "解开「青瓷里，莲花开了」后解锁")
+        let rain = try #require(ChopBook.chop(id: "rain"))
+        #expect(!hint.contains(rain.levels[0].name) && !hint.contains("沉香"))
     }
 
     @Test func 时长的写法() {

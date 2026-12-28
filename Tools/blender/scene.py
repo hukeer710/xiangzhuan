@@ -174,11 +174,11 @@ def bronze(role="body"):
     return n
 
 
-def glaze(role, body, pooled_color, thin, bubble, crackle, clay, gloss, ribs=False, strings=None):
+def glaze(role, body, pooled_color, thin, bubble, crackle, clay, gloss, ribs=False, strings=None, petals=False):
     """厚釉：积在凹处的深，棱上流薄了，透出胎色；足底没有釉。厚薄用遮蔽算，几块拼起来的地方也连得上。
 
     body、clay 是两种颜色，中间慢慢过渡；crackle 是几层开片，每层 (疏密, 线宽, 从哪到哪算有, 颜色, 深浅, 弯多少)；
-    ribs 是三足出筋；strings 是直筒的半径，比它鼓出来的就是弦纹。
+    ribs 是三足出筋；strings 是直筒的半径，比它鼓出来的就是弦纹；petals 是十二瓣，瓣沟里积釉。
     """
     n = Nodes("glaze")
     ground = -.082 if role != "ware" else DESK      # 炉子站在转盘上，瓶和盒站在桌上
@@ -209,6 +209,14 @@ def glaze(role, body, pooled_color, thin, bubble, crackle, clay, gloss, ribs=Fal
         reach = n.math("MULTIPLY", n.math("MULTIPLY", n.ramp(height, -.007, -.024), n.ramp(height, -.0785, -.070)), n.ramp(far, .076, .081))
         rib = n.math("MULTIPLY", n.ramp(side, .0036, .0002), reach)
         edge = n.math("MAXIMUM", edge, n.math("MULTIPLY", n.ramp(side, .0021, .0003), n.math("MULTIPLY", reach, .92)))
+    if petals and role == "body":
+        # 瓣沟里釉流得慢，积得厚；瓣的正中鼓起来，釉薄发白。圈足和盛灰的内壁是正圆的，没有瓣。
+        turn = n.math("ARCTAN2", pos[1], pos[0])
+        crest = n.math("ABSOLUTE", n.math("COSINE", n.math("MULTIPLY", turn, 6)))
+        crest = n.math("ADD", crest, n.math("MULTIPLY", n.math("SUBTRACT", mist, .5), .22))
+        reach = n.math("MULTIPLY", n.ramp(far, .072, .100), n.ramp(height, .0200, .0150))
+        pooled = n.math("MAXIMUM", pooled, n.math("MULTIPLY", n.math("MULTIPLY", n.ramp(crest, .46, .02), reach), .92))
+        edge = n.math("MAXIMUM", edge, n.math("MULTIPLY", n.math("MULTIPLY", n.ramp(crest, .80, 1.04), reach), .34))
     color = n.mix(n.mix(*body, n.ramp(cloud, .36, .64)), pooled_color, pooled)
     color = n.mix(color, thin, n.math("MULTIPLY", edge, .88))
     # 釉里的小气泡：细细一层亮点，看着才是乳浊的，不是透明的漆。
@@ -262,6 +270,12 @@ def ruyao(role="body"):
     """汝窑天青釉，照克利夫兰 1957.40 那件调的：釉不透，光润而不刺眼，满身细开片；弦纹上釉薄，泛一线粉胎色。"""
     return glaze(role, (lin(.625, .695, .690), lin(.575, .655, .665)), lin(.445, .540, .560), lin(.775, .735, .675), lin(.74, .785, .775),
                  [(72, .020, (.22, .44), lin(.38, .42, .41), .42, .0028), (170, .034, (.40, .60), lin(.46, .54, .54), .30, .0016)], (lin(.66, .58, .47), lin(.55, .47, .37)), .165, strings=.1090)
+
+
+def moonwhite(role="body"):
+    """钧窑月白釉：乳浊的白里透天蓝，光是从釉里头散出来的；厚处发蓝，口沿和瓣脊上流薄了泛米白，足底露出芝酱色的胎。"""
+    return glaze(role, (lin(.795, .855, .880), lin(.735, .815, .860)), lin(.535, .680, .785), lin(.915, .895, .835), lin(.905, .930, .935),
+                 [(84, .012, (.66, .80), lin(.62, .71, .76), .14, .010)], (lin(.47, .34, .24), lin(.36, .25, .175)), .135, petals=True)
 
 
 def patina(role, skin, thin, bare, metal, gloss, ear, wear=0.0, mottle=1.0):
@@ -365,10 +379,10 @@ def gilded(role="body"):
 
 # 一只炉子由哪几块拼成，照 CenserModels.swift 里的顺序；同名的共用一套图。
 ROLES = dict(bo=["body"], li=["body"] + ["leg"] * 3, qiaoer=["body"] + ["leg"] * 3 + ["ear"] * 2, ru=["body"] + ["foot"] * 3,
-             youer=["seat", "body"] + ["ear"] * 2, gilt=["base", "body", "neck"] + ["leg"] * 3 + ["ear"] * 2)
+             youer=["seat", "body"] + ["ear"] * 2, gilt=["base", "body", "neck"] + ["leg"] * 3 + ["ear"] * 2, jun=["body"])
 # 每只炉子的材质。名字和 App 里的 CenserStyle 一样。
-SKINS = dict(bo=bronze, li=celadon, qiaoer=chestnut, ru=ruyao, youer=date, gilt=gilded)
-GLAZED = {"li", "ru"}
+SKINS = dict(bo=bronze, li=celadon, qiaoer=chestnut, ru=ruyao, youer=date, gilt=gilded, jun=moonwhite)
+GLAZED = {"li", "ru", "jun"}
 # 香瓶、香盒、盒盖在场景里的位置，照 Workbench.swift。素铜炉那套没有烘。
 WARE = {"/1/7": "vase", "/1/8": "box", "/1/9": "lid"}
 # 皮色深的几只，香灰映在内壁上的光要压多少。

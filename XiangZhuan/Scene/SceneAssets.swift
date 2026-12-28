@@ -13,6 +13,8 @@ final class SceneAssets {
     private var weathered: [(key: String, material: PhysicallyBasedMaterial)] = []
     private var rasters: [String: Raster] = [:]
     let environment: EnvironmentResource?
+    /// 印章页、印章照片用的光。试验版把书案的环境光换暗了，印章要一直明亮，所以单独留着。
+    let studio: EnvironmentResource?
     /// 试验：用 Blender 烘出来的铜炉和屋子（启动参数 `-blenderTrial 1`）。没打开时是空的。
     let trial: BlenderTrial?
     /// 叠加发光用的材质程序：火点的光晕只会让画面变亮，不会遮住东西。
@@ -20,16 +22,16 @@ final class SceneAssets {
 
     private static let colors = [
         "wood_color", "ash_color", "powder_color", "burnt_color",
-        "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_glow",
+        "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_jiangzhen", "ember_glow",
         "bronze_color", "gilt_color", "loose_color", "peacock_color",
         "brass_color", "honed_color", "bamboo_color", "feather_color", "glow",
-        "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
+        "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color", "leaf_color",
         "xuan_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
         "bronze_normal", "gilt_normal", "brass_normal", "honed_normal", "bamboo_normal", "loose_normal", "feather_normal",
-        "crane_normal", "pheasant_normal", "enamel_normal", "xuan_normal", "paste_normal",
+        "crane_normal", "pheasant_normal", "enamel_normal", "leaf_normal", "xuan_normal", "paste_normal",
     ]
     private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal", "paste_rough"]
     private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]
@@ -39,7 +41,8 @@ final class SceneAssets {
         descriptor.blendMode = .add
         additive = await UnlitMaterial.Program(descriptor: descriptor)
         trial = await BlenderTrial(additive: additive)
-        if let trial { environment = trial.soft } else { environment = try? await EnvironmentResource(equirectangular: Studio.environmentImage()) }
+        studio = try? await EnvironmentResource(equirectangular: Studio.environmentImage())
+        environment = trial?.soft ?? studio
         for name in Self.colors {
             // 试验里烧成的灰更细更白，火线那一段也换成接得上的。
             let isSeam = trial != nil && name.hasPrefix("ember_") && name != "ember_glow"

@@ -88,7 +88,7 @@ struct RecordStore {
         return true
     }
 
-    /// 烧完的每一炉加起来，用来算解锁。
+    /// 烧完的每一炉加起来，连同得到过的印章，用来算解锁。
     func practice() -> Practice {
         let completed = FocusResult.Outcome.completed.rawValue
         let records = (try? context.fetch(FetchDescriptor<FocusRecord>(predicate: #Predicate { $0.outcomeRaw == completed }))) ?? []
@@ -101,6 +101,7 @@ struct RecordStore {
             seconds += record.plannedDuration
         }
         result.minutes = Int(seconds / 60)
+        result.chops = Set(((try? context.fetch(FetchDescriptor<ChopRecord>())) ?? []).map(\.chopID))
         return result
     }
 }

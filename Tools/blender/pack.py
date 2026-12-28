@@ -22,7 +22,7 @@ FINE = dict(ash_fine_normal=90, gilt_body_normal=80, gilt_body_color=84, gilt_bo
 QUALITY = dict(color=90, rough=90, metal=90)
 
 # 瓷：App 里的光不会钻进釉里，同样的颜色出来比 Blender 暗、比 Blender 黄。差多少是对着出图量的，在这里补上。
-LIFT = dict(ru=(1.20, 1.21, 1.18), li=(1.28, 1.26, 1.30))
+LIFT = dict(ru=(1.20, 1.21, 1.18), li=(1.28, 1.26, 1.30), jun=(1.18, 1.18, 1.18), lotus=(1.12, 1.12, 1.12))
 
 
 def glazed(i, style):
@@ -35,12 +35,16 @@ def glazed(i, style):
     return Image.fromarray((np.clip(a, 0, 1) ** (1 / 2.2) * 255 + .5).astype("u1"))
 
 
+for found in sorted(SRC.glob("*.bin")): shutil.copy(found, OUT)
 for found in sorted(SRC.glob("*.png")) + sorted(SRC.glob("*.jpg")):
-    if found.stem.endswith("_shade"):       # 要透明，只能是 PNG
+    if found.stem.startswith("look_"): continue
+    if found.stem.endswith(("_shade", "_alpha")):       # 要透明，只能是 PNG
         shutil.copy(found, OUT); continue
     i = Image.open(found).convert("RGB")
+    if found.stem.startswith("kit_") and found.stem.split("_")[-1] in ("rough", "ao", "metal"):      # 只有一个数的，存成灰度，进了显存只占四分之一
+        i.convert("L").save(OUT / f"{found.stem}.jpg", quality=88, optimize=True); continue
     if found.stem.startswith(HALF): i = i.resize((i.width // 2, i.height // 2), Image.LANCZOS)
-    style, kind = found.stem.split("_")[0], found.stem.split("_")[-1]
+    style, kind = "lotus" if found.stem.startswith("kit_turntable_lotus") else found.stem.split("_")[0], found.stem.split("_")[-1]
     if style in LIFT and kind == "color": i = glazed(i, style)
     quality = FINE.get(found.stem) or QUALITY.get(found.stem.split("_")[-1], 92)
     i.save(OUT / f"{found.stem}.jpg", quality=quality, subsampling=0, optimize=True)

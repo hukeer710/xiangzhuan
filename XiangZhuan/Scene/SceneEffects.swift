@@ -33,6 +33,8 @@ final class SmokeRibbon {
     private var puffs: [Puff] = []
     private var clock: Float = 0
     private var sinceLast: Float = 0
+    /// 这一缕烧了多久。最前头那一截按它算，不按点数算：点数一格一格地跳，烟就一顿一顿的。
+    private var sinceStarted: Float = 0
     /// 断烟以后过了多久。
     private var sinceStopped: Float = 0
     /// 断烟后，剩下的一缕在这么久里散尽。
@@ -98,10 +100,12 @@ final class SmokeRibbon {
         sinceStopped = isEmitting ? 0 : sinceStopped + dt
         if sinceStopped >= vanishing { puffs = [] }
 
+        sinceStarted = puffs.isEmpty && !isEmitting ? 0 : sinceStarted + dt
         sinceLast += dt
         if isEmitting, sinceLast >= interval {
-            sinceLast = 0
-            puffs.insert(Puff(position: source, age: 0), at: 0)
+            // 多等的零头留到下一个，点和点之间才一样远。
+            sinceLast = sinceLast < interval * 2 ? sinceLast - interval : 0
+            puffs.insert(Puff(position: source + [0, 0.050 * sinceLast, 0], age: sinceLast), at: 0)
             if puffs.count > capacity - 1 { puffs.removeLast() }
         }
     }
@@ -122,6 +126,7 @@ final class SmokeRibbon {
 
     func clear() {
         puffs = []
+        sinceStarted = 0
         entity.isEnabled = false
     }
 
@@ -150,7 +155,7 @@ final class SmokeRibbon {
         var line = puffs
         if isEmitting, simd_distance(puffs[0].position, source) > 0.0004 { line.insert(Puff(position: source, age: 0), at: 0) }
         // 最老的一缕快到寿命时，贴图自己会淡到没有，收细也就慢慢不需要了。
-        let settled = min(max(((puffs.last?.age ?? 0) - (lifetime - 1.6)) / 1.5, 0), 1)
+        let head = min(sinceStarted, lifetime), settled = min(max((head - (lifetime - 1.6)) / 1.5, 0), 1)
         // 断了的烟整缕一起变淡，不会剩下一小截飘着。
         let left = 1 - min(sinceStopped / vanishing, 1), remains = left * left * (3 - 2 * left)
         // 方向取前后一小段的平均，再偏向竖直，急转弯处就不会折起来。
@@ -169,10 +174,10 @@ final class SmokeRibbon {
                 let t = min(line[k].age / lifetime, 1)
                 let side = sides[k]
                 // 刚点燃时烟还没升到头，最前面这一截要变淡、收细，不能是平口。
-                let toHead = Float(line.count - 1 - k) * interval / 1.2
+                let toHead = max(head - line[k].age, 0) / 1.2
                 var taper = simd_mix(min(max(toHead * 1.6, 0), 1).squareRoot(), 1, settled)
                 // 香灭了、烧完了：最后一缕离开火点，下端也收细。
-                if !isEmitting { taper *= min(Float(k) * interval / 0.8, 1).squareRoot() }
+                if !isEmitting { taper *= min(max(line[k].age - sinceStopped, 0) / 0.8, 1).squareRoot() }
                 // 飘带会自己翻转：宽度时宽时窄，才有烟的层次。
                 let twist = 0.62 + 0.38 * sin(p.y * 58 - clock * 0.8 + seed * 3)
                 let spread = 0.0011 + width * pow(t, 0.85) * (t < 0.12 ? 1 : simd_mix(1, twist, min((t - 0.12) * 4, 1)))

@@ -14,6 +14,8 @@ final class ItemStage: RenderedStage {
     private let pose = Entity()
     private let spinner = Entity()
     private let ibl = Entity()
+    /// 照金属用的，见 `BlenderTrial.bright`。
+    private let shine = Entity()
     private let lamp = Entity()
     private var desk = Entity()
     private var assets: SceneAssets?
@@ -60,6 +62,12 @@ final class ItemStage: RenderedStage {
             ibl.components.set(around)
         }
         root.addChild(ibl)
+        if let trial = assets.trial {
+            var around = ImageBasedLightComponent(source: .single(trial.bright), intensityExponent: 0.2)
+            around.inheritsRotation = true
+            shine.components.set(around)
+            ibl.addChild(shine)
+        }
         var light = SpotLightComponent(
             color: UIColor(red: 1, green: 0.90, blue: 0.78, alpha: 1),
             intensity: 6200, innerAngleInDegrees: 16, outerAngleInDegrees: 40, attenuationRadius: 4
@@ -136,11 +144,19 @@ final class ItemStage: RenderedStage {
                 return
             }
         }
+        if let kit = assets.trial?.kit, case let ids = BlenderKit.ids(item), !kit.isReady(ids) {
+            Task {
+                await kit.prepare(ids)
+                if let shown, shown.item == item { place(item, shown.loadout) }
+            }
+            return
+        }
         let model = built[item.id] ?? Self.make(item, loadout, assets)
         built[item.id] = model
         for old in Array(spinner.children) { old.removeFromParent() }
         spinner.addChild(model)
         Studio.receiveEnvironment(model, from: ibl)
+        if assets.trial != nil { BlenderKit.receiveEnvironment(model, from: shine) }
         // 真的摆上来了才开始转：东西要是还在准备，转的就是上一件。
         if isNew { (isNew, angle, tip, settling) = (false, 0, 0, reducesMotion ? 0 : -0.5) }
         fit()

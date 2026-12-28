@@ -71,6 +71,18 @@ final class LiveActivityController {
         }
     }
 
+    /// App 马上要没了：当场撤掉，等系统收下再走。不撤的话，锁屏上会一直数到烧完。
+    func endBeforeExit() {
+        activity = nil
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for id in Activity<IncenseActivityAttributes>.activities.map(\.id) { await Self.end(id, nil, .immediate) }
+            done.signal()
+        }
+        // 系统只留几秒，等太久会被直接杀掉。
+        _ = done.wait(timeout: .now() + 2)
+    }
+
     /// 更新是异步的。香在后台熄灭时，App 紧接着就会被挂起，
     /// 所以先申请一小段后台时间，等更新发出去再交还，否则锁屏上会停在旧状态。
     private func runKeepingAppAwake(_ work: @escaping @Sendable () async -> Void) {

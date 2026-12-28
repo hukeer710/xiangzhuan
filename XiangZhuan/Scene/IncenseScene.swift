@@ -133,7 +133,7 @@ final class IncenseScene: RenderedStage {
     /// 画面有变化、需要重画时调用。
     var onChange: () -> Void = {}
 
-    /// 只有打香篆、转盘子、换东西时才要画得快；香静静烧着时慢一半，不动时不画，手机才不会发热。
+    /// 只有打香篆、转盘子、换东西时才要画得快；香静静烧着时只画烟，不动时不画，手机才不会发热。
     var pace: RenderPace {
         if wanted.step != nil || sinceChange < 3 || table.turntable.isGliding { return .lively }
         if wanted.isBurning || smoke.contains(where: \.isVisible) { return .calm }
@@ -198,7 +198,11 @@ final class IncenseScene: RenderedStage {
         async let mold: Void = MoldModel.prepare(wanted.look.mold)
         let assets = await loadAssets()
         await mold
-        await assets.trial?.prepare(wanted.look.censer)
+        if let trial = assets.trial {
+            async let kit: Void = trial.kit.prepareDesk(wanted.look.tools)
+            await trial.prepare(wanted.look.censer)
+            await kit
+        }
         guard self.assets == nil else { return }
         self.assets = assets
 
@@ -268,6 +272,21 @@ final class IncenseScene: RenderedStage {
         return false
     }
     private var preparingCenser: CenserStyle?
+
+    /// 换上的工具也一样。
+    private func isKitReady(_ tools: ToolSet) -> Bool {
+        guard let kit = assets?.trial?.kit, !kit.isReady(BlenderKit.ids(tools)) else { return true }
+        if preparingTools != tools {
+            preparingTools = tools
+            Task {
+                await kit.prepareDesk(tools)
+                if preparingTools == tools { preparingTools = nil }
+                wake()
+            }
+        }
+        return false
+    }
+    private var preparingTools: ToolSet?
 
     private func isMoldReady(_ mold: SealPattern) -> Bool {
         if MoldModel.isReady(mold) { return true }
@@ -437,6 +456,10 @@ final class IncenseScene: RenderedStage {
             place(mold)
         }
         if old?.powder != new.powder { isIncenseStale = true }
+        if let trial = assets.trial {
+            trial.kit.onDesk = Set(BlenderKit.ids(new.tools))
+            for part in [plate, plateBase, mold, bench.root] { BlenderKit.receiveEnvironment(part, from: sharp) }
+        }
     }
 
     /// 放进场景，投影子，并接上环境光。
@@ -458,7 +481,7 @@ final class IncenseScene: RenderedStage {
     }
 
     #if DEBUG
-    func dumpIfAsked() { if let assets { SceneDump.writeIfAsked(root, assets: assets) } }
+    func dumpIfAsked() { if let assets { SceneDump.writeIfAsked(root, assets: assets); Task { await SceneDump.writeKitIfAsked(assets) } } }
     #endif
 
     /// 镜头移动时，桌面的反光从一张换到另一张。
@@ -518,7 +541,7 @@ final class IncenseScene: RenderedStage {
                                skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(tint)] } ?? [])
         let ash = IncenseStrip(path: path, shape: burntShape, step: ridgeStep,
                                material: trial?.burnt ?? assets.dust("burnt"),
-                               skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(UIColor(red: 0.97, green: 0.96, blue: 0.95, alpha: 1), opacity: 0.35)] } ?? [])
+                               skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(UIColor(red: 0.78, green: 0.74, blue: 0.69, alpha: 1), opacity: 0.35)] } ?? [])
         (powder, burnt) = (raw, ash)
 
         for entity in [raw.entity, ash.entity, zone] { incense.addChild(entity) }
@@ -639,7 +662,7 @@ final class IncenseScene: RenderedStage {
     func step(_ dt: Float) {
         guard let assets else { return }
         // 新篆模还在后台算的时候，先照原来的样子画。
-        if wanted != state, isMoldReady(wanted.look.mold), isCenserReady(wanted.look.censer) {
+        if wanted != state, isMoldReady(wanted.look.mold), isCenserReady(wanted.look.censer), isKitReady(wanted.look.tools) {
             state = wanted
             refresh(animated: true)
         }

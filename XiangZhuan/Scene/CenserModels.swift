@@ -2,7 +2,7 @@ import IncenseGeometry
 import RealityKit
 import UIKit
 
-/// 六只香炉，照着存世的名器和常见的篆香炉画的。
+/// 七只香炉，照着存世的名器和常见的篆香炉画的。
 ///
 /// 共同的约定：绕 y 轴居中，香灰表面 y = 0，灰面处内壁半径约 0.099 米，炉底落在转盘面 `Studio.plateY`。
 /// 炉沿比灰面高出一截，灰是盛在炉里的，不和口沿平齐。
@@ -19,6 +19,7 @@ enum CenserModels {
         case .ru: ru(censer, assets)
         case .youer: youer(censer, assets)
         case .gilt: gilt(censer, assets)
+        case .jun: jun(censer, assets)
         }
         return censer
     }
@@ -74,6 +75,8 @@ enum CenserModels {
         case .gilt: Skin(finish: .bronze(skin: l(0.93, 0.76, 0.46), deep: l(0.74, 0.54, 0.30), bare: l(1.0, 0.86, 0.58), polish: 0.85), coat: 0.3, gloss: 0.18)
         case .li: Skin(finish: .glaze(body: l(0.58, 0.705, 0.61), thin: l(0.86, 0.87, 0.77), pooled: l(0.36, 0.53, 0.43)), metallic: 0, coat: 1, gloss: 0.18)
         case .ru: Skin(finish: .glaze(body: l(0.575, 0.705, 0.715), thin: l(0.80, 0.77, 0.71), pooled: l(0.44, 0.565, 0.58)), reach: 0.0014, metallic: 0, coat: 1, gloss: 0.18, tile: "ru_color")
+        // 月白：乳浊的白，积厚的地方透出天蓝。
+        case .jun: Skin(finish: .glaze(body: l(0.76, 0.83, 0.87), thin: l(0.90, 0.88, 0.82), pooled: l(0.62, 0.74, 0.82)), reach: 0.0022, metallic: 0, coat: 1, gloss: 0.20, tile: "jun_color")
         }
     }
 
@@ -95,7 +98,7 @@ enum CenserModels {
     }
 
     private static func material(
-        _ name: String, _ style: CenserStyle, _ assets: SceneAssets, size: SIMD2<Int>, repeats: SIMD2<Float>,
+        _ name: String, _ style: CenserStyle, _ assets: SceneAssets, size: SIMD2<Int>, repeats: SIMD2<Float>, tile: String? = nil,
         shape: (_ reach: Float) -> (ShapeWear, [Weathering.Joint])
     ) -> PhysicallyBasedMaterial {
         // 试验时用烘好的皮，不用现算。
@@ -104,7 +107,7 @@ enum CenserModels {
         var m = assets.aged("\(style.rawValue).\(name)", {
             let (wear, joints) = shape(skin.reach)
             return Weathering(skin.finish, wear: wear, joints: joints)
-        }(), size: size, tile: skin.tile, repeats: repeats)
+        }(), size: size, tile: tile ?? skin.tile, repeats: repeats)
         m.metallic = .init(floatLiteral: skin.metallic)
         m.clearcoat = .init(floatLiteral: skin.coat)
         m.clearcoatRoughness = .init(floatLiteral: skin.gloss)
@@ -130,7 +133,7 @@ enum CenserModels {
 
     static let fenqing = UIColor(red: 0.60, green: 0.735, blue: 0.655, alpha: 1)
 
-    // MARK: 六只炉
+    // MARK: 七只炉
 
     /// 素铜钵炉：圆腹敛口，光素无纹，只在口下压一道弦线。
     private static func bo(_ censer: Entity, _ assets: SceneAssets) {
@@ -272,6 +275,33 @@ enum CenserModels {
         }
     }
 
+    /// 月白葵瓣炉：十二瓣，瓣和瓣之间一道浅沟，从口沿直收到底；口微微外撇，立在一圈矮足上。
+    private static func jun(_ censer: Entity, _ assets: SceneAssets) {
+        let profile = SurfaceMesh.smoothProfile([
+            [0.0560, -0.0790], [0.0625, -0.0819], [0.0662, -0.0808], [0.0655, -0.0755], [0.0668, -0.0712], [0.0780, -0.0668], [0.0950, -0.0560],
+            [0.1075, -0.0400], [0.1138, -0.0220], [0.1152, -0.0060], [0.1150, 0.0060], [0.1168, 0.0130], [0.1198, 0.0176], [0.1204, 0.0192], [0.1188, 0.0201],
+            [0.1130, 0.0184], [0.1062, 0.0140], [0.1012, 0.0080], [0.0992, 0.0010], [0.0990, -0.0140],
+        ], subdivisions: 7)
+        let segments = 384, lip = 14 * 7
+        var mesh = SurfaceMesh.lathe(profile: profile, segments: segments)
+        for i in mesh.positions.indices {
+            let p = mesh.positions[i], out = simd_length(SIMD2(p.x, p.z)), a = atan2(p.z, p.x)
+            // 圈足和盛灰的内壁是正圆的，越往外、越靠口沿，瓣越分明。
+            func ramp(_ lo: Float, _ hi: Float, _ x: Float) -> Float { let t = min(max((x - lo) / (hi - lo), 0), 1); return t * t * (3 - 2 * t) }
+            let depth = ramp(0.070, 0.100, out) * (i / (segments + 1) > lip ? ramp(0.1040, 0.1180, out) : 1)
+            let petal = pow(abs(cos(6 * a)), 0.45) - 0.80
+            let k = 1 + 0.040 * depth * petal
+            // 口沿跟着瓣一起一伏。
+            mesh.positions[i] = [p.x * k, p.y + 0.0016 * depth * petal * ramp(0.008, 0.019, p.y), p.z * k]
+        }
+        mesh.relight()
+        guard let resource = mesh.resource(name: "body") else { return }
+        let length = zip(profile, profile.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+        censer.addChild(ModelEntity(mesh: resource, materials: [material("body", .jun, assets, size: [2048, 768], repeats: [6, length / 0.13], tile: "jun_petal") { reach in
+            (ShapeWear(profile: profile, reach: reach), [])
+        }]))
+    }
+
     // MARK: 零件
 
     /// 炉口内沿的剖面，浮灰落在上面。0 = 灰面处，1 = 沿顶；返回（半径, 高度）。
@@ -283,6 +313,7 @@ enum CenserModels {
         case .ru: [[0.0991, 0.0040], [0.0996, 0.0100], [0.1010, 0.0158], [0.1060, 0.0190]]
         case .youer: [[0.0991, 0.0040], [0.0998, 0.0100], [0.1012, 0.0146], [0.1068, 0.0186]]
         case .gilt: [[0.0992, 0.0040], [0.1000, 0.0110], [0.1022, 0.0164], [0.1110, 0.0196]]
+        case .jun: [[0.0996, 0.0040], [0.1012, 0.0080], [0.1062, 0.0140], [0.1120, 0.0180]]
         }
         return { along, _ in
             let k = min(max(along, 0), 0.999) * Float(line.count - 1), i = Int(k)
@@ -354,6 +385,10 @@ enum TurntableModel {
 
     /// 返回（转的盘面, 不动的盘座）。
     static func make(_ style: TurntableStyle, assets: SceneAssets) -> (plate: Entity, base: Entity) {
+        if let kit = assets.trial?.kit, let plate = kit.make("turntable_\(style.rawValue)", "plate"), let base = kit.make("turntable_\(style.rawValue)", "base") {
+            if style == .lotus { rain(on: plate, assets) }
+            return (plate, base)
+        }
         let top = Studio.plateY, desk = Studio.deskY, r = radius
         let plate = Entity(), base = Entity()
         func add(_ parent: Entity, _ profile: [SIMD2<Float>], _ m: PhysicallyBasedMaterial, lobes: ((Float, Float) -> Float)? = nil) {
@@ -454,7 +489,69 @@ enum TurntableModel {
             glass.clearcoatRoughness = 0.10
             face(r - 0.0060, glass)
             add(base, [[r - 0.026, desk], [r - 0.0145, desk + 0.0003], [r - 0.0120, desk + 0.0018], [r - 0.0145, desk + 0.0034], [r - 0.026, desk + 0.0046], [r - 0.030, desk + 0.0070]], CenserModels.bronze(assets, 0.62, 0.48, 0.38, tile: [3, 0.3]))
+        case .lotus:
+            lotus(plate, base, assets)
         }
         return (plate, base)
+    }
+
+    /// 荷叶的起伏：炉足以内是平的，越靠边越大。叶边有深有浅，不是一样的波。
+    private static func wave(_ x: Float, _ z: Float) -> (lift: Float, stretch: Float) {
+        let far = min(max((simd_length(SIMD2(x, z)) - 0.098) / (radius - 0.098), 0), 1), t = far * far * (3 - 2 * far), a = atan2(z, x)
+        let ruffle = 0.55 * sin(7 * a + 0.6) + 0.30 * sin(11 * a + 2.1) + 0.15 * sin(4 * a)
+        return (t * (0.0012 + 0.0026 * ruffle), 1 + t * (0.010 * sin(7 * a + 1.9) + 0.006 * sin(11 * a)))
+    }
+
+    /// 一张青瓷荷叶：叶边高高低低，叶上留着雨珠。
+    private static func lotus(_ plate: Entity, _ base: Entity, _ assets: SceneAssets) {
+        let top = Studio.plateY, desk = Studio.deskY, r = radius
+        func ruffled(_ mesh: SurfaceMesh, at height: Float) -> SurfaceMesh {
+            var mesh = mesh
+            for i in mesh.positions.indices {
+                let p = mesh.positions[i], w = wave(p.x, p.z)
+                mesh.positions[i] = [p.x * w.stretch, p.y + height + w.lift, p.z * w.stretch]
+            }
+            mesh.relight()
+            return mesh
+        }
+        var glaze = assets.surface("leaf", roughness: 0.36)
+        glaze.clearcoat = 1.0
+        glaze.clearcoatRoughness = 0.18
+        var under = assets.plain(UIColor(red: 0.50, green: 0.67, blue: 0.59, alpha: 1), roughness: 0.36)
+        under.clearcoat = 1.0
+        under.clearcoatRoughness = 0.18
+        if let mesh = ruffled(.disc(radius: r - 0.0008, rings: 60, segments: 240) { _ in 0 }, at: top).resource(name: "leaf") {
+            plate.addChild(ModelEntity(mesh: mesh, materials: [glaze]))
+        }
+        // 叶边圆厚，叶背往里收。
+        let edge = SurfaceMesh.smoothProfile([[r - 0.030, -0.0092], [r - 0.016, -0.0072], [r - 0.0060, -0.0046], [r - 0.0010, -0.0024], [r, -0.0012], [r - 0.0003, -0.0003], [r - 0.0008, 0]], subdivisions: 6)
+        if let mesh = ruffled(.lathe(profile: edge, segments: 240), at: top).resource(name: "leaf") {
+            plate.addChild(ModelEntity(mesh: mesh, materials: [under]))
+        }
+        rain(on: plate, assets)
+        // 盘座：一圈青釉的矮足。
+        let foot = SurfaceMesh.lathe(profile: SurfaceMesh.smoothProfile([[r - 0.030, desk], [r - 0.0215, desk + 0.0003], [r - 0.0195, desk + 0.0018], [r - 0.0215, desk + 0.0034], [r - 0.032, desk + 0.0046], [r - 0.036, desk + 0.0070]], subdivisions: 5), segments: 192)
+        if let mesh = foot.resource(name: "turntable") { base.addChild(ModelEntity(mesh: mesh, materials: [under])) }
+    }
+
+    /// 雨珠：十二颗，一格一颗，转起来看得见；离边有远有近，大小不一。水是透明的，烘不进贴图，一直由这里画。
+    private static func rain(on plate: Entity, _ assets: SceneAssets) {
+        let top = Studio.plateY, r = radius
+        var water = assets.plain(UIColor(red: 0.80, green: 0.92, blue: 0.88, alpha: 1), roughness: 0.06)
+        water.blending = .transparent(opacity: 0.26)
+        water.clearcoat = 1.0
+        water.clearcoatRoughness = 0.03
+        var drops = SurfaceMesh()
+        for k in 0..<12 {
+            let a = Float(k) / 12 * 2 * .pi, size = 0.0022 + 0.0024 * Noise.hash(k, seed: 7), out = r - 0.0070 - 0.0100 * Noise.hash(k, seed: 11)
+            let p = SIMD2(cos(a), sin(a)) * out
+            var place = matrix_identity_float4x4
+            place.columns.3 = [p.x, top + wave(p.x, p.y).lift, p.y, 1]
+            drops.append(.lathe(profile: SurfaceMesh.smoothProfile([[size * 0.90, 0], [size, size * 0.26], [size * 0.80, size * 0.66], [size * 0.42, size * 0.88], [0, size * 0.94]], subdivisions: 5), segments: 28), transform: place)
+        }
+        guard let mesh = drops.resource(name: "drops") else { return }
+        let rain = ModelEntity(mesh: mesh, materials: [water])
+        rain.name = "drops"
+        plate.addChild(rain)
     }
 }

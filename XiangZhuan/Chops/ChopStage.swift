@@ -103,7 +103,7 @@ final class ChopStage: RenderedStage {
     func setUp(_ assets: SceneAssets) {
         guard self.assets == nil else { return }
         self.assets = assets
-        if let environment = assets.environment {
+        if let environment = assets.studio {
             ibl.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.2))
         }
         root.addChild(ibl)

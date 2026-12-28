@@ -82,6 +82,7 @@ struct ChopDetailView: View {
             if let level = shown.map({ chop.levels[$0.level] }) {
                 Text(level.name).textLevel(.hero)
                 Text(level.rule).textLevel(.note)
+                if shown?.level == 0, let reward = Unlocks.reward(of: chop.id) { Text("解锁了\(reward.spokenName)").textLevel(.note) }
             } else {
                 Text(chop.riddle == nil ? chop.levels[0].name : "锦盒").textLevel(.hero)
                 Text(chop.riddle ?? chop.levels[0].rule).textLevel(.note)

@@ -43,9 +43,17 @@ struct CollectionView: View {
         .onAppear { ringed = ringed ?? focus.loadout[category].id }
         .task(id: ringed) {
             await MoldModel.prepare(around: ringed, in: items)
-            await focus.scene.loadAssets().trial?.prepare(around: ringed, in: items)
+            let trial = await focus.scene.loadAssets().trial
+            await trial?.prepare(around: ringed, in: items)
+            await trial?.kit.prepare(around: ringed, in: items)
         }
-        .onDisappear { Task { await focus.scene.loadAssets().trial?.finishBrowsing() } }
+        .onDisappear {
+            Task {
+                let trial = await focus.scene.loadAssets().trial
+                trial?.finishBrowsing()
+                trial?.kit.finishBrowsing()
+            }
+        }
         .task(id: shown) {
             // 停稳了再换桌上的，一路滑过去的不用一件件做出来。
             try? await Task.sleep(for: .milliseconds(placed == nil ? 0 : 180))
@@ -63,7 +71,7 @@ struct CollectionView: View {
             Text(shown.name).textLevel(.hero)
             HStack(spacing: Gap.tight) {
                 if hint != nil { Image(systemName: "lock.fill").imageScale(.small) }
-                Text(hint ?? (shown.minutes.map { "\($0.lowerBound)–\($0.upperBound) 分钟 · " } ?? "") + shown.detail)
+                Text(hint ?? shown.minutes.map { "\($0.lowerBound)–\($0.upperBound) 分钟" } ?? shown.detail ?? "")
                     // 平时只占一行，换一件时下面不会上下跳；字调得很大时一行放不下，才折行。
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
             }

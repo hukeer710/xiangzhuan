@@ -26,6 +26,7 @@ final class BlenderTrial {
         .li: ["body", "leg"] + ware,
         .qiaoer: ["body", "leg", "ear"] + ware,
         .ru: ["body", "foot"] + ware,
+        .jun: ["body"] + ware,
         .youer: ["seat", "body", "ear"] + ware,
         .gilt: ["base", "body", "neck", "leg", "ear"] + ware,
     ]
@@ -48,6 +49,12 @@ final class BlenderTrial {
     private let skirtDust: MaterialParameters.Texture?, skirtShade: MaterialParameters.Texture?
     /// 灯压暗了的：直射的光由场景里那盏灯负责，环境里再算一遍，影子就淡了。
     let soft: EnvironmentResource
+    /// 书案的木头：颜色里已经有棕眼和木丝的明暗。
+    let wood: MaterialParameters.Texture?
+    /// 工具、转盘。
+    let kit: BlenderKit
+    /// 收藏柜里照金属的屋子：桌上用的是炉子那一套，这里一直备着。
+    let bright: EnvironmentResource
     private let panorama: Panorama
     private let additive: UnlitMaterial.Program
 
@@ -61,12 +68,15 @@ final class BlenderTrial {
 
     init?(additive: UnlitMaterial.Program) async {
         guard Self.isOn, let panorama = Panorama("room_probe"),
-              let soft = try? await EnvironmentResource(equirectangular: panorama.image(limit: 3)) else { return nil }
-        (self.panorama, self.soft, self.additive) = (panorama, soft, additive)
+              let soft = try? await EnvironmentResource(equirectangular: panorama.image(limit: 3)),
+              let bright = try? await EnvironmentResource(equirectangular: panorama.image(limit: 24)) else { return nil }
+        (self.panorama, self.soft, self.bright, self.additive) = (panorama, soft, bright, additive)
         ash = await Self.surface("ash_fine", repeats: false)
         powder = await Self.surface("powder_fine", repeats: true)
         burnt = await Self.surface("burnt_fine", repeats: true)
         loose = await Self.surface("loose_fine", repeats: true)
+        kit = await BlenderKit()
+        wood = await Self.texture("desk_fine_color", .color, repeats: true)
         skirtDust = await Self.texture("skirt_dust", .color, "png")
         skirtShade = await Self.texture("skirt_shade", .color, "png")
     }
@@ -124,7 +134,7 @@ final class BlenderTrial {
     }
 
     private func load(_ style: CenserStyle, _ roles: [String]) async -> Baked {
-        let name = style.rawValue, isGlazed = style == .li || style == .ru
+        let name = style.rawValue, isGlazed = style == .li || style == .ru || style == .jun
         // 铜只有倒影，灯照原样亮。瓷本身也受光，灯太亮就和场景里那盏灯重了，压到倒影刚好发白的程度。
         async let environment = environment(limit: isGlazed ? 24 : 60)
         // 几十张图一起加载，比一张张等快得多。
@@ -176,7 +186,7 @@ final class BlenderTrial {
 
     // MARK: 材质
 
-    private static func texture(_ name: String, _ semantic: TextureResource.Semantic, _ ext: String = "jpg", repeats: Bool = false) async -> MaterialParameters.Texture? {
+    static func texture(_ name: String, _ semantic: TextureResource.Semantic, _ ext: String = "jpg", repeats: Bool = false) async -> MaterialParameters.Texture? {
         guard let url = Bundle.main.url(forResource: name, withExtension: ext),
               let resource = try? await TextureResource(contentsOf: url, options: .init(semantic: semantic)) else { return nil }
         let d = MTLSamplerDescriptor()

@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import IncenseGeometry
 import RealityKit
 import UIKit
 
@@ -29,9 +30,44 @@ enum SceneDump {
         } catch { print("sceneDump 写不出来：\(error)") }
     }
 
+    /// 工具、转盘、篆模一件一个文件，写进 `-kitDump` 指的目录，给 `Tools/blender/kit.py` 用。
+    static func writeKitIfAsked(_ assets: SceneAssets) async {
+        guard let folder = UserDefaults.standard.string(forKey: "kitDump") else { return }
+        func write(_ name: String, _ entity: Entity) {
+            var parts: [Part] = []
+            collect(entity, "", assets, &parts)
+            try? JSONEncoder().encode(parts).write(to: URL(fileURLWithPath: folder).appending(path: "\(name).json"))
+        }
+        for s in ChopsticksStyle.allCases { write("chopsticks_\(s.rawValue)", ToolKit.chopsticks(s, assets: assets)) }
+        for s in TamperStyle.allCases { write("tamper_\(s.rawValue)", TamperModel.make(s, assets: assets)) }
+        write("tamper_stand", TamperModel.stand(assets: assets))
+        for s in FeatherStyle.allCases { write("feather_\(s.rawValue)", ToolKit.feather(s, assets: assets)) }
+        for s in ShovelStyle.allCases { write("shovel_\(s.rawValue)", ToolKit.shovel(s, assets: assets)) }
+        for s in SpoonStyle.allCases {
+            let made = ToolKit.spoon(s, assets: assets)
+            made.heap.isEnabled = false
+            write("spoon_\(s.rawValue)", made.tool)
+        }
+        for s in TurntableStyle.allCases {
+            let made = TurntableModel.make(s, assets: assets), both = Entity()
+            (made.plate.name, made.base.name) = ("plate", "base")
+            both.addChild(made.plate)
+            both.addChild(made.base)
+            write("turntable_\(s.rawValue)", both)
+        }
+        for s in SealPattern.allCases {
+            await MoldModel.prepare(s)
+            let made = MoldModel.make(s, assets: assets)
+            made.grip.name = "grip"
+            write("mold_\(s.rawValue)", made.mold)
+        }
+        print("kitDump：写好了")
+    }
+
     private static func collect(_ entity: Entity, _ path: String, _ assets: SceneAssets, _ parts: inout [Part]) {
         // 粉脊脚下那几层是给 App 补的假影子，Blender 里自己会算。
-        guard entity.isEnabled, entity.name != "skirt" else { return }
+        // 荷叶上的雨珠是透明的，烘不了，App 自己画。
+        guard entity.isEnabled, entity.name != "skirt", entity.name != "drops" else { return }
         if let model = entity.components[ModelComponent.self] {
             let world = entity.transformMatrix(relativeTo: nil)
             func flat(_ v: [SIMD3<Float>], _ m: simd_float4x4, _ w: Float) -> Data {

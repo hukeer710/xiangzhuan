@@ -74,7 +74,12 @@ final class FocusModel {
     private(set) var chopTally: [String: Int] = [:]
 
     /// 进度跟着日子走，过了一天要重算。回到 App、打开印谱时各叫一次。
-    func reviewChops() { note(records.reviewChops()) }
+    func reviewChops() {
+        let review = records.reviewChops()
+        note(review)
+        // 补发了印章，跟着它来的收藏品也有了。
+        if !review.fresh.isEmpty { finished = records.practice() }
+    }
 
     private func note(_ review: ChopBook.Review) { chopTally = review.tally }
 
@@ -214,7 +219,17 @@ final class FocusModel {
                 update { locked ? $0.didLock(at: now) : $0.didLeave(at: now) }
             },
             didLock: { [weak self] now in self?.update { $0.didLock(at: now, signalDelay: LifecycleMonitor.lockSignalDelay) } },
-            didBecomeActive: { [weak self] now in self?.update { $0.didReturn(at: now) } }
+            didBecomeActive: { [weak self] now in self?.update { $0.didReturn(at: now) } },
+            willTerminate: { [weak self] in
+                // 香没烧完就被划掉，这一炉不算了：锁屏上的倒计时、排好的"烧完了"都要撤掉。
+                guard let self else { return }
+                switch session.phase {
+                case .burning, .away:
+                    notifications.cancelAll()
+                    liveActivity.endBeforeExit()
+                default: break
+                }
+            }
         ))
     }
 
@@ -486,20 +501,20 @@ final class FocusModel {
             notifications.cancelCompletion()
             scheduledCompletion = nil
             if case .burning = oldPhase {
-                let left = Int((session.graceRemaining(at: .now) ?? 0).rounded(.down))
-                notifications.scheduleWarning(secondsLeft: left)
+                notifications.warnNow()
                 startGraceWatch()
             }
 
         case let .completed(result):
             let before = practice, couldQuick = canQuickRitual
             if records.save(result, loadout: loadout, isHandmade: isHandmade) {
-                finished = records.practice()
-                newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map { $0.category == .mold ? "\($0.name)篆" : $0.name }
-                if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
+                // 先看得了哪些印章，有的收藏品跟着印章来。
                 let review = records.reviewChops()
                 note(review)
                 newChops = review.fresh
+                finished = records.practice()
+                newUnlocks = Unlocks.newlyUnlocked(from: before, to: practice).map(\.spokenName)
+                if !couldQuick, canQuickRitual { newUnlocks.insert("快速打篆", at: 0) }
             }
             resetEffects()
 
@@ -527,7 +542,7 @@ final class FocusModel {
     /// 1. 切走后很快锁了屏，锁屏信号约晚 10 秒才到，到了就撤回离开判定
     /// 2. 过了宽限期、也等不到锁屏信号，判定熄灭，发出"香灭了"
     ///
-    /// 最久约 21 秒，系统给的后台时间约 30 秒，够用。
+    /// 最久约 26 秒，系统给的后台时间约 30 秒，够用；宽限期不能再长了。
     private func startGraceWatch() {
         if backgroundTask == .invalid {
             backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "incense-grace") { [weak self] in

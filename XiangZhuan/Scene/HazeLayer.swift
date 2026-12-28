@@ -4,7 +4,7 @@ import UIKit
 
 /// 香静静烧着时的画法：桌子和炉子画好存成一张底图，每帧只画烟和火光，叠上去。
 ///
-/// 整个场景画一次要 16 毫秒左右（iPhone 17 Pro Max），烧一炉香每秒画 30 次，显卡一多半时间都在忙，手机会发热。
+/// 整个场景画一次要 16 毫秒左右（iPhone 17 Pro Max），烧一炉香一直这样画，显卡一直在忙，手机会发热。
 /// 其实只有烟和火光在动，底图等火线挪了位置再重画就行。
 @MainActor
 final class HazeLayer {
@@ -17,6 +17,10 @@ final class HazeLayer {
     private var count: UInt64 = 0
     private(set) var base: (any MTLTexture)?
     private var haze: (any MTLTexture)?
+    /// 另一张底图，在后面画好了和前面那张对调。
+    private var spare: (any MTLTexture)?
+    /// 底图画到第几版。
+    private var version = 0
 
     /// 烟是软的，用一半的分辨率画，看不出差别。
     private static let scale = 2
@@ -46,21 +50,41 @@ final class HazeLayer {
             d.storageMode = .private
             return queue.device.makeTexture(descriptor: d)
         }
-        (base, haze) = (texture(1), texture(Self.scale))
+        (base, spare, haze) = (texture(1), texture(1), texture(Self.scale))
+        version += 1
         return false
     }
 
     /// 不冒烟了，底图不用留着占内存。
-    func release() { (base, haze) = (nil, nil) }
+    func release() {
+        (base, spare, haze) = (nil, nil, nil)
+        version += 1
+    }
+
+    /// 在后面画一张新的底图，画完时调用 `done`，从下一帧起就用它。
+    func nextBase() -> (texture: any MTLTexture, done: @Sendable () -> Void)? {
+        guard let spare else { return nil }
+        version += 1
+        let mine = version
+        return (spare, { [weak self] in
+            Task { @MainActor in
+                // 期间又画了更新的，这张就不要了。
+                guard let self, self.version == mine else { return }
+                swap(&self.base, &self.spare)
+            }
+        })
+    }
 
     /// 底图画完时发的信号，叠的时候等它。
     func baseSignal() -> RealityRenderer.MetalEventAction {
         count += 1
+        version += 1
         return .signal(event, value: count)
     }
 
     /// 画烟，叠到底图上，显示出来。
-    func draw(_ dt: TimeInterval, through eye: PerspectiveCamera, on drawable: any CAMetalDrawable, whenScheduled: @escaping @Sendable () -> Void) throws {
+    /// - Parameter time: 什么时候亮出来。按钟点亮，快一帧慢一帧都看不出来；不给就画完马上亮。
+    func draw(_ dt: TimeInterval, through eye: PerspectiveCamera, on drawable: any CAMetalDrawable, at time: CFTimeInterval?, whenScheduled: @escaping @Sendable () -> Void) throws {
         guard let base, let haze else { whenScheduled(); return }
         camera.camera = eye.camera
         camera.transform = Transform(matrix: eye.transformMatrix(relativeTo: nil))
@@ -80,7 +104,7 @@ final class HazeLayer {
         encoder.setFragmentTextures([base, haze], range: 0..<2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
-        buffer.present(drawable)
+        if let time { buffer.present(drawable, atTime: time) } else { buffer.present(drawable) }
         buffer.commit()
     }
 
