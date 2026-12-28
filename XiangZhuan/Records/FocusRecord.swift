@@ -26,8 +26,11 @@ final class FocusRecord {
     var shovelID: String = ""
     /// 是不是亲手打的（没用快速打篆）。
     var isHandmade: Bool = true
+    /// 为了什么烧的，`FocusTag` 的 id。没加标签的、早先的记录都是空的。
+    var tagID: String = ""
 
-    init(_ result: FocusResult, loadout: Loadout, isHandmade: Bool) {
+    init(_ result: FocusResult, loadout: Loadout, isHandmade: Bool, tagID: String) {
+        self.tagID = tagID
         moldID = loadout[.mold].id
         censerID = loadout[.censer].id
         incenseID = loadout[.incense].id
@@ -78,12 +81,12 @@ struct RecordStore {
 
     /// 记下一炉香。返回是否真的新写入了一条（已经记过就返回 false）。
     @discardableResult
-    func save(_ result: FocusResult, loadout: Loadout, isHandmade: Bool) -> Bool {
+    func save(_ result: FocusResult, loadout: Loadout, isHandmade: Bool, tagID: String = "") -> Bool {
         let start = result.startedAt
         var existing = FetchDescriptor<FocusRecord>(predicate: #Predicate { $0.startedAt == start })
         existing.fetchLimit = 1
         guard (try? context.fetchCount(existing)) == 0 else { return false }
-        context.insert(FocusRecord(result, loadout: loadout, isHandmade: isHandmade))
+        context.insert(FocusRecord(result, loadout: loadout, isHandmade: isHandmade, tagID: tagID))
         try? context.save()
         return true
     }
@@ -121,7 +124,8 @@ extension RecordStore {
                     save(FocusResult(outcome: .extinguished, startedAt: end - length / 2, endedAt: end, plannedDuration: length), loadout: loadout, isHandmade: true)
                     continue
                 }
-                save(FocusResult(outcome: .completed, startedAt: end - length, endedAt: end, plannedDuration: length), loadout: loadout, isHandmade: back % 4 != 0)
+                save(FocusResult(outcome: .completed, startedAt: end - length, endedAt: end, plannedDuration: length), loadout: loadout, isHandmade: back % 4 != 0,
+                     tagID: back % 5 == 0 ? "" : TagBook.defaults.tags[back % 4].id)
             }
         }
     }

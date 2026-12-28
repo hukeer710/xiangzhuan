@@ -5,6 +5,7 @@ import SwiftUI
 /// 早先的记录没有存全，没存的就不列，不拿默认款充数。
 struct RecordDetailView: View {
     var record: FocusRecord
+    @Environment(FocusModel.self) private var focus
 
     var body: some View {
         let result = record.result
@@ -15,6 +16,7 @@ struct RecordDetailView: View {
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
             }
+            Section { tagRow }
             Section("时间") {
                 row("开始", Self.moment(result.startedAt))
                 row(result.outcome == .completed ? "烧完" : "熄灭", Self.moment(result.endedAt))
@@ -48,6 +50,24 @@ struct RecordDetailView: View {
         .contentMargins(.top, 4, for: .scrollContent)
         .navigationTitle(RecordText.title(record))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// 标签随时能补、能改，早先的记录也一样。
+    private var tagRow: some View {
+        let name = focus.tags.tag(record.tagID)?.name
+        return LabeledContent {
+            TagMenu(selection: Binding { record.tagID } set: { focus.setTag($0, on: record) }) {
+                HStack(spacing: Gap.tight) {
+                    Text(name ?? "没有加")
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                }
+                .foregroundStyle(name == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+            }
+            .accessibilityLabel("标签")
+            .accessibilityValue(name ?? "没有加")
+        } label: {
+            Text("标签").foregroundStyle(.secondary)
+        }
     }
 
     /// 左边是项目，右边是内容：内容才是要看的。
