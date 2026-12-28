@@ -123,6 +123,18 @@ final class ItemStage: RenderedStage {
             }
             return
         }
+        if let trial = assets.trial, item.category == .censer || item.category == .incense {
+            var worn = loadout
+            worn.equip(item)
+            let style = SceneLook(worn).censer
+            if !trial.isReady(style) {
+                Task {
+                    await trial.prepare(style)
+                    if let shown, shown.item == item { place(item, shown.loadout) }
+                }
+                return
+            }
+        }
         let model = built[item.id] ?? Self.make(item, loadout, assets)
         built[item.id] = model
         for old in Array(spinner.children) { old.removeFromParent() }

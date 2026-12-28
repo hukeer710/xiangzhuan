@@ -98,6 +98,8 @@ enum CenserModels {
         _ name: String, _ style: CenserStyle, _ assets: SceneAssets, size: SIMD2<Int>, repeats: SIMD2<Float>,
         shape: (_ reach: Float) -> (ShapeWear, [Weathering.Joint])
     ) -> PhysicallyBasedMaterial {
+        // 试验时用烘好的皮，不用现算。
+        if let baked = assets.trial?[style]?.skins[name] { return baked }
         let skin = skin(style)
         var m = assets.aged("\(style.rawValue).\(name)", {
             let (wear, joints) = shape(skin.reach)
@@ -138,7 +140,6 @@ enum CenserModels {
             [0.1100, 0.0098], [0.1106, 0.0112], [0.1106, 0.0136], [0.1092, 0.0162], [0.1062, 0.0174], [0.1030, 0.0164],
             [0.1008, 0.0130], [0.0996, 0.0070], [0.0990, 0.0], [0.0990, -0.0140],
         ], .bo, assets))
-        if let trial = assets.trial, let body = censer.children.first as? ModelEntity { body.model?.materials = [trial.bronze] }
     }
 
     /// 桥耳宣炉：侈口束颈，腹往下坠，三只乳足；两耳像小桥，从口沿上拱起来。
@@ -185,6 +186,8 @@ enum CenserModels {
             leg(censer, [
                 [0.0030, -0.0288], [0.0072, -0.0286], [0.0090, -0.0262], [0.0104, -0.0200], [0.0145, -0.0090], [0.0220, 0.0030], [0.0300, 0.0150], [0.0330, 0.0230],
             ], at: 0.0745, index: i, height: 0.0288, .li, assets)
+            // 试验时筋是釉面自己鼓起来的，画在炉腹和足的贴图里。
+            if assets.trial?[.li] != nil { continue }
             let a = legAngle(i), out = SIMD3<Float>(cos(a), 0, sin(a))
             // 出筋：从肩一直走到足尖。
             let rib: [SIMD2<Float>] = SurfaceMesh.smoothProfile([
@@ -293,6 +296,8 @@ enum CenserModels {
         let leg = turned("leg", profile, style, assets, buriedEnd: 0.024, segments: 64)
         let a = legAngle(index)
         leg.position = [cos(a) * radius, Studio.plateY + height, sin(a) * radius]
+        // 三只足共用一张贴图，各自转到同一面朝外。足是车出来的，转了形状不变。
+        if assets.trial?[style] != nil { leg.orientation = simd_quatf(angle: .pi / 2 - a, axis: [0, 1, 0]) }
         parent.addChild(leg)
     }
 

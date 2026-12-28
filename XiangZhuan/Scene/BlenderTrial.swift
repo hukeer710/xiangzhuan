@@ -2,81 +2,131 @@ import ImageIO
 import RealityKit
 import UIKit
 
-/// 试验：素铜钵炉的皮和四周的屋子，都用 Blender 算好了带进来。见 `Tools/blender/scene.py`。
+/// 试验：炉子的皮、桌面的影子和反光、四周的屋子，都用 Blender 算好了带进来。见 `Tools/blender/scene.py`。
 @MainActor
-struct BlenderTrial {
+final class BlenderTrial {
     static let isOn = UserDefaults.standard.bool(forKey: "blenderTrial")
 
-    var bronze: PhysicallyBasedMaterial
+    /// 一只炉子自己的一套图。
+    @MainActor struct Baked {
+        /// 炉子各块的材质，名字和 `scene.py` 里的 ROLES 一样。
+        var skins: [String: PhysicallyBasedMaterial]
+        /// 炉子、瓶子在桌面上挡掉的柔光，盖在桌面上。
+        var shade: UnlitMaterial
+        /// 桌面照出来的炉子、窗和书架，叠加在桌面上。倒影跟着人眼走，所以低、中、高三个镜头各一张。
+        var gloss: [(elevation: Float, texture: MaterialParameters.Texture)]
+        /// 炉子照出来的屋子。
+        var environment: EnvironmentResource
+    }
+
+    /// 已经烘好图的炉子由哪几块拼成。
+    private static let roles: [CenserStyle: [String]] = [.bo: ["body"], .li: ["body", "leg", "vase", "box", "lid"]]
+    /// 最近用过的两只，后用的在后面。
+    private var baked: [(style: CenserStyle, value: Baked)] = []
+    private var loading: [CenserStyle: Task<Baked, Never>] = [:]
+
     /// 压平的香灰。
-    var ash: PhysicallyBasedMaterial
-    /// 炉子、瓶子在桌面上挡掉的柔光，盖在桌面上。
-    var shade: UnlitMaterial
-    /// 桌面照出来的炉子、窗和书架，叠加在桌面上。倒影跟着人眼走，所以低、中、高三个镜头各一张。
-    var gloss: [(elevation: Float, texture: MaterialParameters.Texture)]
-    private var additive: UnlitMaterial.Program
+    let ash: PhysicallyBasedMaterial
+    /// 香粉、烧过的灰、松灰。
+    let powder: PhysicallyBasedMaterial, burnt: PhysicallyBasedMaterial, loose: PhysicallyBasedMaterial
+    /// 灯压暗了的：直射的光由场景里那盏灯负责，环境里再算一遍，影子就淡了。
+    let soft: EnvironmentResource
+    private let panorama: Panorama
+    private let additive: UnlitMaterial.Program
+
+    /// `shade` 盖住的那一块有多大，米。和 `scene.py` 里的 PATCH 一样。
+    static let patch: Float = 1
     /// 反光盖住的那一块有多大，米。和 `scene.py` 里的 GLOSS 一样。
     static let glossPatch: Float = 1.6
     /// 反光叠上去的分量。Blender 出图时暗部会压一压，这里照着压。
     private static let glossLevel: Float = 0.62
     private static let bounceLevel: Float = 0.6
-    /// 香粉、烧过的灰、松灰。
-    var powder: PhysicallyBasedMaterial, burnt: PhysicallyBasedMaterial, loose: PhysicallyBasedMaterial
-    /// `shade` 盖住的那一块有多大，米。和 `scene.py` 里的 PATCH 一样。
-    static let patch: Float = 1
-    /// 灯和窗照原样亮，铜照出来的就是它。
-    var sharp: EnvironmentResource
-    /// 灯压暗了的：直射的光由场景里那盏灯负责，环境里再算一遍，影子就淡了。
-    var soft: EnvironmentResource
 
-    static func load(additive: UnlitMaterial.Program) async -> BlenderTrial? {
-        guard isOn, let panorama = Panorama("room_probe"),
-              let sharp = try? await EnvironmentResource(equirectangular: panorama.image(limit: 60)),
+    init?(additive: UnlitMaterial.Program) async {
+        guard Self.isOn, let panorama = Panorama("room_probe"),
               let soft = try? await EnvironmentResource(equirectangular: panorama.image(limit: 3)) else { return nil }
-        func texture(_ name: String, _ ext: String, _ semantic: TextureResource.Semantic, repeats: Bool = false) async -> MaterialParameters.Texture? {
-            guard let url = Bundle.main.url(forResource: name, withExtension: ext),
-                  let resource = try? await TextureResource(contentsOf: url, options: .init(semantic: semantic)) else { return nil }
-            let d = MTLSamplerDescriptor()
-            (d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy) = (.linear, .linear, .linear, 8)
-            (d.sAddressMode, d.tAddressMode) = (.repeat, repeats ? .repeat : .clampToEdge)
-            return .init(resource, sampler: .init(d))
+        (self.panorama, self.soft, self.additive) = (panorama, soft, additive)
+        var ash = await Self.surface("ash_fine", repeats: false)
+        ash.baseColor.tint = UIColor(red: 0.90, green: 0.90, blue: 0.91, alpha: 1)
+        self.ash = ash
+        powder = await Self.surface("powder_fine", repeats: true)
+        burnt = await Self.surface("burnt_fine", repeats: true)
+        loose = await Self.surface("loose_fine", repeats: true)
+    }
+
+    // MARK: 每只炉子的图
+
+    /// 这只炉子可以摆上来了：图加载好了，或者本来就没有烘过图。
+    func isReady(_ style: CenserStyle) -> Bool { Self.roles[style] == nil || self[style] != nil }
+
+    subscript(style: CenserStyle) -> Baked? { baked.first { $0.style == style }?.value }
+
+    func prepare(_ style: CenserStyle) async {
+        guard let roles = Self.roles[style] else { return }
+        if let i = baked.firstIndex(where: { $0.style == style }) { baked.append(baked.remove(at: i)); return }
+        let task = loading[style] ?? Task { await load(style, roles) }
+        loading[style] = task
+        let value = await task.value
+        loading[style] = nil
+        guard self[style] == nil else { return }
+        baked.append((style, value))
+        if baked.count > 2 { baked.removeFirst() }
+    }
+
+    private func load(_ style: CenserStyle, _ roles: [String]) async -> Baked {
+        let name = style.rawValue
+        var skins: [String: PhysicallyBasedMaterial] = [:]
+        for role in roles {
+            let part = role == "body" ? name : "\(name)_\(role)"
+            var m = PhysicallyBasedMaterial()
+            m.baseColor = .init(tint: .white, texture: await Self.texture("\(part)_color", .color))
+            m.roughness = .init(scale: 1, texture: await Self.texture("\(part)_rough", .raw))
+            if let metal = await Self.texture("\(part)_metal", .raw) { m.metallic = .init(scale: 1, texture: metal) } else { m.metallic = 0.0 }
+            if let normal = await Self.texture("\(part)_normal", .normal) { m.normal = .init(texture: normal) }
+            if let ao = await Self.texture("\(part)_ao", .raw) { m.ambientOcclusion = .init(texture: ao) }
+            if role == "body", let bounce = await Self.texture("\(name)_bounce", .color) {
+                // 香灰映在内壁上的光。
+                m.emissiveColor = .init(color: .black, texture: bounce)
+                m.emissiveIntensity = Self.bounceLevel
+            }
+            skins[role] = m
         }
-        var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(tint: .white, texture: await texture("bo_color", "jpg", .color))
-        m.roughness = .init(scale: 1, texture: await texture("bo_rough", "jpg", .raw))
-        m.metallic = .init(scale: 1, texture: await texture("bo_metal", "jpg", .raw))
-        if let normal = await texture("bo_normal", "jpg", .normal) { m.normal = .init(texture: normal) }
-        if let ao = await texture("bo_ao", "jpg", .raw) { m.ambientOcclusion = .init(texture: ao) }
-        // 香灰映在内壁上的光。
-        m.emissiveColor = .init(color: .black, texture: await texture("bo_bounce", "jpg", .color))
-        m.emissiveIntensity = bounceLevel
-        var ash = PhysicallyBasedMaterial()
-        ash.baseColor = .init(tint: UIColor(red: 0.90, green: 0.90, blue: 0.91, alpha: 1), texture: await texture("ash_fine_color", "jpg", .color))
-        ash.roughness = .init(floatLiteral: 1)
-        ash.metallic = .init(floatLiteral: 0)
-        ash.specular = .init(floatLiteral: 0.1)
-        if let normal = await texture("ash_fine_normal", "jpg", .normal) { ash.normal = .init(texture: normal) }
-        if let ao = await texture("ash_fine_ao", "jpg", .raw) { ash.ambientOcclusion = .init(texture: ao) }
         var shade = UnlitMaterial(color: .black)
-        let mask = await texture("desk_shade", "png", .color)
+        let mask = await Self.texture("\(name)_shade", .color, "png")
         shade.color = .init(tint: .black, texture: mask)
         shade.blending = .transparent(opacity: .init(scale: 1, texture: mask))
         shade.writesDepth = false
         var gloss: [(Float, MaterialParameters.Texture)] = []
-        for (name, elevation) in [("rest", Float(33)), ("burn", 46), ("work", 58)] {
-            if let t = await texture("desk_gloss_\(name)", "jpg", .color) { gloss.append((elevation, t)) }
+        for (shot, elevation) in [("rest", Float(33)), ("burn", 46), ("work", 58)] {
+            if let t = await Self.texture("\(name)_gloss_\(shot)", .color) { gloss.append((elevation, t)) }
         }
-        func dust(_ name: String) async -> PhysicallyBasedMaterial {
-            var m = PhysicallyBasedMaterial()
-            m.baseColor = .init(tint: .white, texture: await texture("\(name)_fine_color", "jpg", .color, repeats: true))
-            if let normal = await texture("\(name)_fine_normal", "jpg", .normal, repeats: true) { m.normal = .init(texture: normal) }
-            m.roughness = 1.0; m.metallic = 0.0; m.specular = 0.1
-            return m
-        }
-        return await BlenderTrial(
-            bronze: m, ash: ash, shade: shade, gloss: gloss, additive: additive,
-            powder: dust("powder"), burnt: dust("burnt"), loose: dust("loose"), sharp: sharp, soft: soft
-        )
+        // 铜只有倒影，灯照原样亮。瓷本身也受光，灯太亮就和场景里那盏灯重了，压到倒影刚好发白的程度。
+        let isGlazed = style == .li || style == .ru
+        let environment = try? await EnvironmentResource(equirectangular: panorama.image(limit: isGlazed ? 24 : 60))
+        return Baked(skins: skins, shade: shade, gloss: gloss, environment: environment ?? soft)
+    }
+
+    // MARK: 材质
+
+    private static func texture(_ name: String, _ semantic: TextureResource.Semantic, _ ext: String = "jpg", repeats: Bool = false) async -> MaterialParameters.Texture? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext),
+              let resource = try? await TextureResource(contentsOf: url, options: .init(semantic: semantic)) else { return nil }
+        let d = MTLSamplerDescriptor()
+        (d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy) = (.linear, .linear, .linear, 8)
+        (d.sAddressMode, d.tAddressMode) = (.repeat, repeats ? .repeat : .clampToEdge)
+        return .init(resource, sampler: .init(d))
+    }
+
+    /// 灰和粉：哑的，几乎没有高光。
+    private static func surface(_ name: String, repeats: Bool) async -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: .white, texture: await texture("\(name)_color", .color, repeats: repeats))
+        if let normal = await texture("\(name)_normal", .normal, repeats: repeats) { m.normal = .init(texture: normal) }
+        if let ao = await texture("\(name)_ao", .raw, repeats: repeats) { m.ambientOcclusion = .init(texture: ao) }
+        m.roughness = 1.0
+        m.metallic = 0.0
+        m.specular = 0.1
+        return m
     }
 
     /// 香粉一类的颗粒材质，染上颜色。
@@ -94,26 +144,24 @@ struct BlenderTrial {
     }
     #endif
 
+    // MARK: 桌面的反光
+
     /// 桌面反光的一层，`strength` 0 到 1。
-    func glossMaterial(_ index: Int, strength: Float) -> UnlitMaterial {
+    func glossMaterial(_ texture: MaterialParameters.Texture, strength: Float) -> UnlitMaterial {
         var m = UnlitMaterial(program: additive)
-        m.color = .init(tint: Self.glossTint(strength), texture: gloss[index].texture)
+        // 偏暖一点：冷窗的光落在木头上，不压一压就发灰。
+        func channel(_ x: Float) -> CGFloat { CGFloat(pow(x * strength * Self.glossLevel, 1 / 2.2)) }
+        m.color = .init(tint: UIColor(red: channel(1), green: channel(0.80), blue: channel(0.56), alpha: 1), texture: texture)
         m.writesDepth = false
         return m
     }
 
-    /// 反光偏暖一点：冷窗的光落在木头上，不压一压就发灰。
-    private static func glossTint(_ strength: Float) -> UIColor {
-        func channel(_ x: Float) -> CGFloat { CGFloat(pow(x * strength * glossLevel, 1 / 2.2)) }
-        return UIColor(red: channel(1), green: channel(0.80), blue: channel(0.56), alpha: 1)
-    }
-
     /// 镜头仰角在哪两张之间，就各取几成。
-    func glossWeights(elevation: Float) -> [Float] {
-        gloss.indices.map { i in
-            let e = gloss[i].elevation
-            if elevation <= e { return i == 0 ? 1 : max(1 - (e - elevation) / (e - gloss[i - 1].elevation), 0) }
-            return i == gloss.count - 1 ? 1 : max(1 - (elevation - e) / (gloss[i + 1].elevation - e), 0)
+    static func weights(of stops: [Float], at elevation: Float) -> [Float] {
+        stops.indices.map { i in
+            let e = stops[i]
+            if elevation <= e { return i == 0 ? 1 : max(1 - (e - elevation) / (e - stops[i - 1]), 0) }
+            return i == stops.count - 1 ? 1 : max(1 - (elevation - e) / (stops[i + 1] - e), 0)
         }
     }
 

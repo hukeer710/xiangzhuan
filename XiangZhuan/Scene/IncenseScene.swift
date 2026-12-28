@@ -63,6 +63,9 @@ final class IncenseScene: RenderedStage {
     private let sharp = Entity()
     /// 试验用：桌面反光，三个镜头各一层。
     private var gloss: [ModelEntity] = []
+    /// 炉子压在桌面上的暗影，和没烘过图时用的那一张。
+    private var contact: ModelEntity?
+    private var plainContact: ModelComponent?
     private var glossElevation: Float = -1
     private var assets: SceneAssets?
     private var loading: Task<SceneAssets, Never>?
@@ -194,6 +197,7 @@ final class IncenseScene: RenderedStage {
         async let mold: Void = MoldModel.prepare(wanted.look.mold)
         let assets = await loadAssets()
         await mold
+        await assets.trial?.prepare(wanted.look.censer)
         guard self.assets == nil else { return }
         self.assets = assets
 
@@ -202,17 +206,19 @@ final class IncenseScene: RenderedStage {
         }
         root.addChild(ibl)
         if let trial = assets.trial {
-            sharp.components.set(ImageBasedLightComponent(source: .single(trial.sharp), intensityExponent: 0))
             root.addChild(sharp)
             ibl.components.set(ImageBasedLightComponent(source: .single(trial.soft), intensityExponent: 0.75))
         }
         let studio = Studio.build(assets: assets)
         Studio.receiveEnvironment(studio, from: ibl)
         root.addChild(studio)
-        if let trial = assets.trial {
-            gloss = trial.gloss.indices.map { i in
+        if assets.trial != nil {
+            contact = studio.children.first { $0.name == "contact" } as? ModelEntity
+            plainContact = contact?.model
+            gloss = (0..<3).map { i in
                 let layer = ModelEntity(mesh: .generatePlane(width: BlenderTrial.glossPatch, depth: BlenderTrial.glossPatch))
                 layer.position.y = Studio.deskY + 0.0009 + Float(i) * 0.0001
+                layer.isEnabled = false       // 还没有材质，有了再显示
                 root.addChild(layer)
                 return layer
             }
@@ -246,6 +252,21 @@ final class IncenseScene: RenderedStage {
         if same != wanted || !new.isBurning { wake() }
         wanted = new
     }
+
+    /// 换上的炉子要先把烘好的图加载进来，期间照原来的样子画。
+    private func isCenserReady(_ style: CenserStyle) -> Bool {
+        guard let trial = assets?.trial, !trial.isReady(style) else { return true }
+        if preparingCenser != style {
+            preparingCenser = style
+            Task {
+                await trial.prepare(style)
+                if preparingCenser == style { preparingCenser = nil }
+                wake()
+            }
+        }
+        return false
+    }
+    private var preparingCenser: CenserStyle?
 
     private func isMoldReady(_ mold: SealPattern) -> Bool {
         if MoldModel.isReady(mold) { return true }
@@ -380,7 +401,14 @@ final class IncenseScene: RenderedStage {
             censer.removeFromParent()
             censer = CenserModels.make(new.censer, assets: assets)
             place(censer)
-            if assets.trial != nil, new.censer == .bo { Studio.receiveEnvironment(censer, from: sharp) }
+            if let trial = assets.trial {
+                glossElevation = -1
+                if let baked = trial[new.censer] {
+                    sharp.components.set(ImageBasedLightComponent(source: .single(baked.environment), intensityExponent: 0))
+                    Studio.receiveEnvironment(censer, from: sharp)
+                    contact?.model = ModelComponent(mesh: .generatePlane(width: BlenderTrial.patch, depth: BlenderTrial.patch), materials: [baked.shade])
+                } else { contact?.model = plainContact }
+            }
             crumbs?.lip = CenserModels.lip(new.censer)
             bench.setWare(new.censer, assets: assets)
         }
@@ -433,17 +461,19 @@ final class IncenseScene: RenderedStage {
 
     /// 镜头移动时，桌面的反光从一张换到另一张。
     private func moveGloss(_ assets: SceneAssets) {
-        guard let trial = assets.trial else { return }
+        guard let trial = assets.trial, let look else { return }
         let forward = camera.orientation.act([0, 0, -1])
         let elevation = asin(min(max(-forward.y, -1), 1)) * 180 / .pi
-        // 倒影是照着素铜钵炉烘的，别的炉子不能用。
-        let isOn = state.look.censer == .bo && !hasCustomCenser
-        for layer in gloss where !isOn { layer.isEnabled = false }
-        guard isOn, abs(elevation - glossElevation) > 0.05 || !gloss.contains(where: \.isEnabled) else { return }
+        // 倒影是照着一只只炉子烘的，没烘过的就没有。
+        guard let baked = trial[look.censer], !hasCustomCenser else {
+            for layer in gloss { layer.isEnabled = false }
+            return
+        }
+        guard abs(elevation - glossElevation) > 0.05 || !gloss.contains(where: \.isEnabled) else { return }
         glossElevation = elevation
-        for (i, weight) in trial.glossWeights(elevation: elevation).enumerated() {
+        for (i, weight) in BlenderTrial.weights(of: baked.gloss.map(\.elevation), at: elevation).enumerated() {
             gloss[i].isEnabled = weight > 0
-            if weight > 0 { gloss[i].model?.materials = [trial.glossMaterial(i, strength: weight)] }
+            if weight > 0 { gloss[i].model?.materials = [trial.glossMaterial(baked.gloss[i].texture, strength: weight)] }
         }
     }
 
@@ -609,7 +639,7 @@ final class IncenseScene: RenderedStage {
     func step(_ dt: Float) {
         guard let assets else { return }
         // 新篆模还在后台算的时候，先照原来的样子画。
-        if wanted != state, isMoldReady(wanted.look.mold) {
+        if wanted != state, isMoldReady(wanted.look.mold), isCenserReady(wanted.look.censer) {
             state = wanted
             refresh(animated: true)
         }
@@ -625,6 +655,7 @@ final class IncenseScene: RenderedStage {
         #if DEBUG
         if let category = ScenePreview.showcase {
             for child in dish.children where child !== plate { child.isEnabled = false }
+            contact?.isEnabled = false
             if category != .turntable { plate.isEnabled = false; plateBase.isEnabled = false }
             bench.showcase(category, camera: camera)
             return

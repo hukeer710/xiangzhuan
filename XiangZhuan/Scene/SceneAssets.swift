@@ -38,7 +38,7 @@ final class SceneAssets {
         var descriptor = UnlitMaterial.Program.Descriptor()
         descriptor.blendMode = .add
         additive = await UnlitMaterial.Program(descriptor: descriptor)
-        trial = await BlenderTrial.load(additive: additive)
+        trial = await BlenderTrial(additive: additive)
         if let trial { environment = trial.soft } else { environment = try? await EnvironmentResource(equirectangular: Studio.environmentImage()) }
         for name in Self.colors { await load(name, "jpg", .color) }
         for name in Self.alphas { await load(name, "png", .color) }

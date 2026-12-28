@@ -29,10 +29,8 @@ enum Studio {
             mesh: .generatePlane(width: 0.50, depth: 0.50),
             materials: [assets.overlay("contact", tint: .black, opacity: 0.9)]
         )
+        contact.name = "contact"
         contact.position.y = deskY + 0.0006
-        if let trial = assets.trial {
-            contact.model = ModelComponent(mesh: .generatePlane(width: BlenderTrial.patch, depth: BlenderTrial.patch), materials: [trial.shade])
-        }
         studio.addChild(contact)
 
         // 光池：离灯越远越暗，直到全黑，和屏幕外的黑接上。

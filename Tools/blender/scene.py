@@ -3,9 +3,11 @@
     Blender -b --python Tools/blender/scene.py -- 场景.json 输出.png [选项]
 
 `场景.json` 由调试版 App 的 `-sceneDump` 导出，形状和贴图坐标与 App 完全一样。
+    --censer bo|li          场景里是哪只炉子
     --shot rest|work|burn   镜头，和 Studio.swift 里的 Shot 相同
     --probe                 不拍炉子，从炉心往四周拍一张全景图（.exr）
     --bake                  把炉子的颜色、粗糙度、金属、起伏、遮蔽烘成贴图，输出是一个目录
+    --ware                  配合 --bake：只烘香瓶、香盒，不烘炉子和桌面
     --studio                只留炉子，换成博物馆拍照的灰底和柔光，和馆藏照片并排比材质用
     --gloss                 烘桌面的反光，每个镜头一张，输出是一个目录
     --bounce                烘香灰映在内壁上的光，输出是一个目录
@@ -104,7 +106,7 @@ class Nodes:
 def lin(*c): return tuple(v ** 2.2 for v in c)
 
 
-def bronze():
+def bronze(role="body"):
     """素铜炉的皮：养出来的褐皮，口沿和鼓腹摸得多，磨出了铜；弦线里、底下积垢。
 
     亮的地方和暗的地方差别主要在粗糙度，交界是清楚的，不是一片晕开的喷漆。
@@ -156,6 +158,90 @@ def bronze():
     n.set("Normal", n.bump(h, .001))
     n.maps = dict(color=color, rough=rough, metal=n.bsdf.inputs["Metallic"].links[0].from_socket)
     return n
+
+
+def celadon(role="body"):
+    """龙泉粉青釉，照大都会 51046 那类南宋鬲式炉调的。
+
+    釉厚而润：积在凹处的深，棱上、筋上流薄了，透出白胎；足底没有釉，胎里的铁烧成了朱红。
+    厚薄用遮蔽算，几块拼起来的地方也连得上。
+    """
+    n = Nodes("celadon")
+    ground = -.082 if role != "ware" else DESK      # 炉子站在转盘上，瓶和盒站在桌上
+    pos = n.add("ShaderNodeSeparateXYZ"); n.link(n.add("ShaderNodeTexCoord").outputs["Object"], pos.inputs[0])
+    height = pos.outputs[2]
+    def shelter(distance, inside):
+        a = n.t.nodes.new("ShaderNodeAmbientOcclusion"); a.samples = 16; a.inside = inside; a.only_local = inside; a.inputs["Distance"].default_value = distance
+        return a.outputs["AO"]
+    cloud, mist, fine = n.noise(13, 5, .55), n.noise(60, 6, .6), n.noise(1500, 3, .6)
+    wander = n.math("MULTIPLY", n.math("SUBTRACT", cloud, .5), .22)
+    # 凹处积釉。越往下釉越厚，流到足根停住。
+    hollow = n.ramp(n.math("ADD", shelter(.022, False), wander), .78, .36)
+    drip = n.math("MULTIPLY", n.ramp(height, .004, -.056), .34)
+    pooled = n.math("ADD", n.math("MULTIPLY", hollow, .85), n.math("ADD", drip, n.math("MULTIPLY", n.math("SUBTRACT", mist, .5), .30)), clamp=True)
+    # 棱上流薄：从里往外看，近处就是另一面，说明这里又窄又尖。
+    # 瓶和盒壁薄，看得太远会把整面壁都当成棱。
+    edge = n.ramp(n.math("ADD", shelter(.0042 if role != "ware" else .0013, True), n.math("MULTIPLY", wander, .5)), .46, .10)
+    # 足根埋在炉腹里，那里的边不是真的棱。
+    if role == "leg": edge = n.math("MULTIPLY", edge, n.ramp(height, -.062, -.070))
+    rib = None
+    if role != "ware":
+        # 出筋：胎上起一道细棱，从肩走到足尖，釉流薄了，正中透白。三只足各一道，对着足的正中。
+        turn = n.math("ARCTAN2", n.math("MULTIPLY", pos.outputs[1], -1), pos.outputs[0])
+        off = n.t.nodes.new("ShaderNodeMath"); off.operation = "WRAP"
+        n.link(n.math("SUBTRACT", turn, math.pi / 2), off.inputs[0]); off.inputs[1].default_value, off.inputs[2].default_value = math.pi / 3, -math.pi / 3
+        far = n.math("SQRT", n.math("ADD", n.math("MULTIPLY", pos.outputs[0], pos.outputs[0]), n.math("MULTIPLY", pos.outputs[1], pos.outputs[1])))
+        side = n.math("ABSOLUTE", n.math("MULTIPLY", far, n.math("SINE", off.outputs[0])))
+        side = n.math("ADD", side, n.math("MULTIPLY", n.math("SUBTRACT", mist, .5), .0007))
+        reach = n.math("MULTIPLY", n.math("MULTIPLY", n.ramp(height, -.007, -.024), n.ramp(height, -.0785, -.070)), n.ramp(far, .076, .081))
+        rib = n.math("MULTIPLY", n.ramp(side, .0036, .0002), reach)
+        edge = n.math("MAXIMUM", edge, n.math("MULTIPLY", n.ramp(side, .0021, .0003), n.math("MULTIPLY", reach, .92)))
+    body = n.mix(lin(.610, .710, .625), lin(.555, .680, .605), n.ramp(cloud, .36, .64))
+    color = n.mix(body, lin(.345, .505, .420), pooled)
+    color = n.mix(color, lin(.86, .855, .775), n.math("MULTIPLY", edge, .88))
+    # 釉里的小气泡：细细一层亮点，看着才是乳浊的，不是透明的漆。
+    color = n.mix(color, lin(.76, .82, .76), n.math("MULTIPLY", n.ramp(fine, .56, .70), .20))
+    # 开片：只有几处，细得要凑近才看得见。
+    warp = n.t.nodes.new("ShaderNodeMix"); warp.data_type = "VECTOR"; warp.inputs[0].default_value = .012
+    n.link(n.add("ShaderNodeTexCoord").outputs["Object"], warp.inputs[4])
+    jitter = n.t.nodes.new("ShaderNodeTexNoise"); jitter.inputs["Scale"].default_value = 55; n.link(jitter.outputs["Color"], warp.inputs[5])
+    net = n.t.nodes.new("ShaderNodeTexVoronoi"); net.feature = "DISTANCE_TO_EDGE"; net.inputs["Scale"].default_value = 62
+    n.link(warp.outputs[1], net.inputs["Vector"])
+    crack = n.math("MULTIPLY", n.ramp(net.outputs["Distance"], .016, .004), n.ramp(n.noise(16, 3, .5), .54, .66))
+    color = n.mix(color, lin(.42, .47, .38), n.math("MULTIPLY", crack, .20))
+    # 针眼和铁点。
+    pin = n.ramp(n.noise(270, 2, .45), .755, .785)
+    color = n.mix(color, lin(.36, .30, .22), n.math("MULTIPLY", pin, .65))
+    # 足底刮了釉，露出朱红的胎。
+    ragged = n.math("MULTIPLY", n.math("SUBTRACT", mist, .5), .0016)
+    bare = n.ramp(n.math("ADD", height, ragged), ground + .0028, ground + .0021)
+    halo = n.math("MULTIPLY", n.ramp(n.math("ADD", height, ragged), ground + .0044, ground + .0028), .55)
+    color = n.mix(color, lin(.70, .60, .46), halo)
+    color = n.mix(color, n.mix(lin(.50, .27, .17), lin(.36, .19, .13), n.ramp(mist, .4, .62)), bare)
+    # 釉面亮，摸得多的地方有一点点雾。
+    smudge = n.ramp(n.noise(30, 5, .6, (1, 1, 2.0)), .42, .68)
+    rough = n.math("ADD", n.math("MULTIPLY", smudge, .10), .115)
+    rough = n.math("ADD", rough, n.math("MULTIPLY", crack, .10))
+    rough = n.math("ADD", rough, n.math("MULTIPLY", n.math("MAXIMUM", bare, pin), .62), clamp=True)
+    n.set("Base Color", color); n.set("Metallic", 0); n.set("Roughness", rough); n.set("Specular IOR Level", .55)
+    n.set("Subsurface Weight", .55); n.set("Subsurface Radius", (.8, 1.0, .85)); n.set("Subsurface Scale", .0035)
+    # 厚釉像一层凝住的水，倒影微微地扭；针眼是小坑。
+    h = n.math("ADD", n.math("MULTIPLY", n.noise(42, 2, .4), .16), n.math("MULTIPLY", n.noise(170, 2, .5), .016))
+    h = n.math("SUBTRACT", h, n.math("MULTIPLY", pin, .05))
+    h = n.math("SUBTRACT", h, n.math("MULTIPLY", crack, .006))
+    h = n.math("ADD", h, n.math("MULTIPLY", n.math("MULTIPLY", bare, fine), .03))
+    if rib: h = n.math("ADD", h, n.math("MULTIPLY", rib, 1.0))
+    n.set("Normal", n.bump(h, .001))
+    n.maps = dict(color=color, rough=rough)
+    return n
+
+
+# 一只炉子由哪几块拼成，照 CenserModels.swift 里的顺序；同名的共用一套图。
+ROLES = dict(bo=["body"], li=["body", "leg", "leg", "leg"])
+# 每只炉子的材质。名字和 App 里的 CenserStyle 一样。
+SKINS = dict(bo=bronze, li=celadon)
+GLAZED = {"li"}
+WARE = ["vase", "box", "lid"]       # 场景里的先后，照 Workbench.swift
 
 
 def powdery(name, tint, texture, tile, grain):
@@ -286,13 +372,6 @@ def mesh(name, part, material):
     return o
 
 
-def is_censer(p):
-    """素铜钵炉的炉身：绕一圈 192 份、贴图现算、外径约 0.119。"""
-    q = np.frombuffer(base64.b64decode(p["positions"]), "<f4").reshape(-1, 3)
-    r = np.hypot(q[:, 0], q[:, 2]).max()
-    return p["metallic"] > .5 and .110 < r < .121 and q[:, 1].max() > .015 and q[:, 1].min() < -.078
-
-
 def room():
     """暗屋子、左后方一盏纸灯、右边一扇冷窗、身后一面被照亮的墙。方位和 RoomLight 一致。"""
     def glow(name, color, power):
@@ -331,15 +410,22 @@ def room():
     bg.inputs[0].default_value = (.055, .042, .034, 1); bg.inputs[1].default_value = .55
 
 
-def build(path, bake_only=False):
+def build(path, style="bo", bake_only=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     parts = json.loads(Path(path).read_text())
-    skins, censer = {}, None
+    skins, censer = {}, []
+    build.skin, build.ware = {}, {}
     for i, part in enumerate(parts):
         if "Unlit" in part["kind"]: continue      # 影子、光晕是画出来的假光，这里真的算。
         tex = part.get("texture") or ""
-        if is_censer(part):
-            skin = bronze(); censer = mesh("censer", part, skin.mat); censer["skin"] = 1; build.skin = skin; continue
+        if part["path"].startswith("/0/4/"):
+            role = ROLES[style][len(censer)]
+            if role not in build.skin: build.skin[role] = SKINS[style](role)
+            censer.append(mesh(f"censer{len(censer)}", part, build.skin[role].mat)); censer[-1]["role"] = role; continue
+        if style in GLAZED and not tex and part["clearcoat"] == 1:
+            # 香瓶、香盒、盒盖和炉子是一套釉，也烘。
+            skin = SKINS[style]("ware"); o = mesh(f"part{i}", part, skin.mat)
+            build.ware[WARE[len(build.ware)]] = (o, skin); continue
         if bake_only: continue
         if tex == "wood_color" and part["tile"][0] == 5: continue    # 桌面另外做
         key = (tex, *part["tint"], *part["tile"], part["metallic"], part["roughness"])
@@ -376,7 +462,7 @@ def engine(samples):
     return s
 
 
-def bake(censer, out, width):
+def bake(style, censer, out, width, only_ware=False):
     """贴图坐标用 App 自己的，所以烘好的图直接包得上去。"""
     out.mkdir(parents=True, exist_ok=True)
     s = bpy.context.scene
@@ -400,53 +486,71 @@ def bake(censer, out, width):
         s.cycles.samples = samples
         bpy.ops.object.bake(type=kind, margin=8, use_clear=True, **(value or {}))
         if value is not None: return np.array(image.pixels[:], "f4").reshape(size[1], size[0], 4)[..., :3]
+        if kind == "AO" and style in GLAZED:
+            # 光会钻进釉里再散出来，背光处没有那么黑。App 不算这个，就把遮蔽放浅。
+            px = np.array(image.pixels[:], "f4").reshape(-1, 4); px[:, :3] **= .55
+            image.pixels = px.reshape(-1)
         image.filepath_raw = str(out / f"{name}.png"); image.file_format = "PNG"; image.save()
 
-    # 桌面：屋里的柔光被炉子、瓶子挡掉多少。灯的直射影子由 App 实时画，所以只算差的那一份：
-    # 真正的亮度 ÷ （有影子的灯光 + 没被挡的柔光）。
-    size = (1024, 1024)
-    lamp = next(o for o in bpy.data.objects if o.name.startswith("Cylinder"))
-    blockers = [o for o in bpy.data.objects if o.name.startswith("part") or o is censer]
-    diffuse = dict(pass_filter={"DIRECT", "INDIRECT"})
-    me = bpy.data.meshes.new("patch"); h = PATCH / 2
-    me.from_pydata([at(-h, DESK, h), at(h, DESK, h), at(h, DESK, -h), at(-h, DESK, -h)], [], [(0, 1, 2, 3)])
-    for l, c in zip(me.uv_layers.new(name="UVMap").data, ((0, 0), (1, 0), (1, 1), (0, 1))): l.uv = c
-    white = Nodes("white"); white.set("Base Color", (.5, .5, .5, 1)); white.set("Roughness", 1); white.set("Specular IOR Level", 0); me.materials.append(white.mat)
-    patch = bpy.data.objects.new("patch", me); bpy.context.collection.objects.link(patch)
-    bpy.data.objects["desk"].hide_render = True
-    # 炉子和转盘会转，但都是圆的，转了影子也不变。
-    full = one(patch, white, "full", size, 256, "DIFFUSE", value=diffuse)
-    lamp.hide_render = True
-    dim = one(patch, white, "dim", size, 256, "DIFFUSE", value=diffuse)
-    for o in blockers: o.hide_render = True
-    free = one(patch, white, "free", size, 64, "DIFFUSE", value=diffuse)
-    lamp.hide_render = False
-    for o in blockers: o.hide_render = o in movable
-    bpy.data.objects.remove(patch); bpy.data.objects["desk"].hide_render = False
-    keep = np.clip(full.mean(2) / np.maximum((full - dim).clip(0).mean(2) + free.mean(2), 1e-6), 0, 1)
-    k = np.array([1, 4, 6, 4, 1]) / 16        # 抹掉一点噪点
-    for ax in (0, 1):
-        for _ in range(3): keep = np.apply_along_axis(lambda r: np.convolve(np.pad(r, 2, "edge"), k, "valid"), ax, keep)
-    # 边上收到 1，接得上外面没烘的桌面。
-    y, x = np.mgrid[0:size[1], 0:size[0]] / size[0] * 2 - 1
-    f = np.clip((1 - np.hypot(x, y)) / .25, 0, 1); f = f * f * (3 - 2 * f)
-    keep = 1 - (1 - keep) * f
-    print("桌面最暗", keep.min(), "边上", keep[0].mean())
-    image = bpy.data.images.new("desk_shade", *size, alpha=True); image.colorspace_settings.name = "Non-Color"; image.alpha_mode = "STRAIGHT"
-    px = np.ones((*size[::-1], 4), "f4"); px[..., :3] = 1; px[..., 3] = 1 - keep
-    image.pixels = px.reshape(-1); image.filepath_raw = str(out / "desk_shade.png"); image.file_format = "PNG"; image.save()
+    if not only_ware:
+        # 桌面：屋里的柔光被炉子、瓶子挡掉多少。灯的直射影子由 App 实时画，所以只算差的那一份：
+        # 真正的亮度 ÷ （有影子的灯光 + 没被挡的柔光）。
+        size = (1024, 1024)
+        lamp = next(o for o in bpy.data.objects if o.name.startswith("Cylinder"))
+        blockers = [o for o in bpy.data.objects if o.name.startswith("part") or o in censer]
+        diffuse = dict(pass_filter={"DIRECT", "INDIRECT"})
+        me = bpy.data.meshes.new("patch"); h = PATCH / 2
+        me.from_pydata([at(-h, DESK, h), at(h, DESK, h), at(h, DESK, -h), at(-h, DESK, -h)], [], [(0, 1, 2, 3)])
+        for l, c in zip(me.uv_layers.new(name="UVMap").data, ((0, 0), (1, 0), (1, 1), (0, 1))): l.uv = c
+        white = Nodes("white"); white.set("Base Color", (.5, .5, .5, 1)); white.set("Roughness", 1); white.set("Specular IOR Level", 0); me.materials.append(white.mat)
+        patch = bpy.data.objects.new("patch", me); bpy.context.collection.objects.link(patch)
+        bpy.data.objects["desk"].hide_render = True
+        # 炉子和转盘会转，但都是圆的，转了影子也不变。
+        full = one(patch, white, "full", size, 256, "DIFFUSE", value=diffuse)
+        lamp.hide_render = True
+        dim = one(patch, white, "dim", size, 256, "DIFFUSE", value=diffuse)
+        for o in blockers: o.hide_render = True
+        free = one(patch, white, "free", size, 64, "DIFFUSE", value=diffuse)
+        lamp.hide_render = False
+        for o in blockers: o.hide_render = o in movable
+        bpy.data.objects.remove(patch); bpy.data.objects["desk"].hide_render = False
+        keep = np.clip(full.mean(2) / np.maximum((full - dim).clip(0).mean(2) + free.mean(2), 1e-6), 0, 1)
+        k = np.array([1, 4, 6, 4, 1]) / 16        # 抹掉一点噪点
+        for ax in (0, 1):
+            for _ in range(3): keep = np.apply_along_axis(lambda r: np.convolve(np.pad(r, 2, "edge"), k, "valid"), ax, keep)
+        # 边上收到 1，接得上外面没烘的桌面。
+        y, x = np.mgrid[0:size[1], 0:size[0]] / size[0] * 2 - 1
+        f = np.clip((1 - np.hypot(x, y)) / .25, 0, 1); f = f * f * (3 - 2 * f)
+        keep = 1 - (1 - keep) * f
+        print("桌面最暗", keep.min(), "边上", keep[0].mean())
+        image = bpy.data.images.new("shade", *size, alpha=True); image.colorspace_settings.name = "Non-Color"; image.alpha_mode = "STRAIGHT"
+        px = np.ones((*size[::-1], 4), "f4"); px[..., :3] = 1; px[..., 3] = 1 - keep
+        image.pixels = px.reshape(-1); image.filepath_raw = str(out / f"{style}_shade.png"); image.file_format = "PNG"; image.save()
 
-    # 香瓶、香盒不跟着炉子转，它们挡住的光不能烘进炉身。
-    for o in bpy.data.objects:
-        if o.name.startswith("part") and o not in turning: o.hide_render = True
-    w, skin = width, build.skin
-    one(censer, skin, "bo_ao", (w // 4, w * 3 // 32), 256, "AO")
-    one(censer, skin, "bo_normal", (w, w * 3 // 8), 4, "NORMAL")
-    one(censer, skin, "bo_color", (w, w * 3 // 8), 4, "EMIT", skin.maps["color"], linear=False)
-    one(censer, skin, "bo_rough", (w, w * 3 // 8), 4, "EMIT", skin.maps["rough"])
-    one(censer, skin, "bo_metal", (w // 2, w * 3 // 16), 4, "EMIT", skin.maps["metal"])
+        # 香瓶、香盒不跟着炉子转，它们挡住的光不能烘进炉身。
+        for o in bpy.data.objects:
+            if o.name.startswith("part") and o not in turning: o.hide_render = True
+        for role, skin in build.skin.items():
+            # 同名的几块共用一套图，烘第一块。
+            o = next(o for o in censer if o["role"] == role)
+            name, (w, h) = (style, (width, width * 3 // 8)) if role == "body" else (f"{style}_{role}", (width // 4, width // 4))
+            one(o, skin, f"{name}_ao", (w // 4, h // 4), 256, "AO")
+            one(o, skin, f"{name}_normal", (w, h), 4, "NORMAL")
+            one(o, skin, f"{name}_color", (w, h), 32 if style in GLAZED else 4, "EMIT", skin.maps["color"], linear=False)
+            one(o, skin, f"{name}_rough", (w, h), 4, "EMIT", skin.maps["rough"])
+            if "metal" in skin.maps: one(o, skin, f"{name}_metal", (w // 2, h // 2), 4, "EMIT", skin.maps["metal"])
+    for role, (o, skin) in build.ware.items():
+        # 盒盖会拿开，各烘各的，只算桌面挡住的。
+        for x in bpy.data.objects:
+            if x.name.startswith("part") or x in censer: x.hide_render = x is not o
+        size = (1024, 512)
+        one(o, skin, f"{style}_{role}_ao", (512, 256), 256, "AO")
+        one(o, skin, f"{style}_{role}_normal", size, 4, "NORMAL")
+        one(o, skin, f"{style}_{role}_color", size, 32, "EMIT", skin.maps["color"], linear=False)
+        one(o, skin, f"{style}_{role}_rough", size, 4, "EMIT", skin.maps["rough"])
+    if style != "bo": return       # 香灰几只炉子共用，烘一次就够
     # 香灰：香篆是后来才打上去的，不算它。
-    for o in turning: o.hide_render = o not in (censer, build.ashes)
+    for o in turning: o.hide_render = o not in (*censer, build.ashes)
     one(build.ashes, build.ash, "ash_fine_ao", (512, 512), 256, "AO")
     one(build.ashes, build.ash, "ash_fine_normal", (2048, 2048), 4, "NORMAL")
     one(build.ashes, build.ash, "ash_fine_color", (2048, 2048), 4, "EMIT", build.ash.maps["color"], linear=False)
@@ -474,7 +578,7 @@ def aim(eye, cam, shot):
 GLOSS, GLOSS_TOP = 1.6, .5
 
 
-def gloss(out, shots, samples):
+def gloss(style, out, shots, samples):
     """桌面照出来的炉子、窗和书架。倒影跟着人眼走，所以每个镜头烘一张，App 里再叠到桌面上。"""
     s = bpy.context.scene; out.mkdir(parents=True, exist_ok=True)
     for o in bpy.data.objects:
@@ -510,50 +614,56 @@ def gloss(out, shots, samples):
         px = np.where(px <= .0031308, px * 12.92, 1.055 * px ** (1 / 2.4) - .055)
         keep = bpy.data.images.new("keep", n, n); keep.colorspace_settings.name = "Non-Color"
         keep.pixels = np.concatenate([px, np.ones((n, n, 1))], 2).astype("f4").reshape(-1)
-        keep.filepath_raw = str(out / f"desk_gloss_{shot}.png"); keep.file_format = "PNG"; keep.save()
+        keep.filepath_raw = str(out / f"{style}_gloss_{shot}.png"); keep.file_format = "PNG"; keep.save()
 
 
-def bounce(censer, out, samples):
-    """香灰映在炉子内壁上的光。炉子会转，光不跟着转，所以绕一圈取平均，再乘上铜色。
+def bounce(style, censer, out, samples):
+    """香灰映在炉子内壁上的光。炉子会转，光不跟着转，所以绕一圈取平均，再乘上底色的斑驳。
 
     白灰和黑灰各算一次，差的就是香灰给的光。
     """
     s = bpy.context.scene; out.mkdir(parents=True, exist_ok=True)
     s.cycles.samples = samples; s.cycles.use_denoising = False; s.render.bake.view_from = "ACTIVE_CAMERA"
     aim(s.camera, s.camera.data, "burn"); bpy.context.view_layer.update()
-    skin, w, h = build.skin, 1024, 384
-    for o in bpy.data.objects: o.select_set(o is censer)
-    bpy.context.view_layer.objects.active = censer
+    body, skin, w, h = censer[0], build.skin["body"], 1024, 384
+    for o in bpy.data.objects: o.select_set(o is body)
+    bpy.context.view_layer.objects.active = body
     def one(kind, **o):
         image = bpy.data.images.new("bounce", w, h, float_buffer=True); image.colorspace_settings.name = "Non-Color"
         t = skin.t.nodes.new("ShaderNodeTexImage"); t.image = image; skin.t.nodes.active = t
         bpy.ops.object.bake(type=kind, margin=0, use_clear=True, **o)
         return np.array(image.pixels[:], "f4").reshape(h, w, 4)[..., :3]
-    light = dict(pass_filter={"DIRECT", "INDIRECT"})
-    white = one("GLOSSY", **light)
+    kinds = ("GLOSSY", "DIFFUSE") if style in GLAZED else ("GLOSSY",)
+    lit = lambda: [one(k, pass_filter={"DIRECT", "INDIRECT", "COLOR"}) for k in kinds]
+    white = lit()
     black = Nodes("black"); black.set("Base Color", (0, 0, 0, 1)); black.set("Specular IOR Level", 0)
     build.ashes.data.materials[0] = black.mat
-    more = np.clip(white - one("GLOSSY", **light), 0, None)
+    more = [np.clip(a - b, 0, 4) for a, b in zip(white, lit())]
     glow = skin.add("ShaderNodeEmission"); skin.link(skin.maps["color"], glow.inputs[0]); skin.link(glow.outputs[0], skin.out.inputs[0])
     color = one("EMIT")
-    # 只有对着镜头的那半圈照得到，取亮的那三成平均。
-    top = np.sort(np.minimum(more, 4), 1)[:, int(w * .7):].mean(1)
+    # 倒影只有对着镜头的那半圈照得到，取亮的那三成；散开的光不挑方向，取全部。
+    top = np.sort(more[0], 1)[:, int(w * .7):].mean(1) + sum(m.mean(1) for m in more[1:])
     k = np.ones(9) / 9
     top = np.stack([np.convolve(np.pad(top[:, c], 4, "edge"), k, "valid") for c in range(3)], 1)
-    v = (np.arange(h) + .5) / h
-    top *= np.clip((v - .81) / .03, 0, 1)[:, None]        # 口沿以外不算
-    print("内壁的光", [(round(float(v[i]), 2), top[i].round(3).tolist()) for i in range(int(h * .8), h, 8)])
-    px = np.clip(color * top[:, None], 0, 1)
+    # 只算内壁：面朝炉心、在灰面上下的那一段。
+    facing = np.zeros(h); me = body.data; uv = me.uv_layers.active.data
+    for l in me.loops:
+        v = me.vertices[l.vertex_index]; n = l.normal
+        if v.co.z > -.012 and n.x * v.co.x + n.y * v.co.y < -.3 * math.hypot(v.co.x, v.co.y): facing[min(int(uv[l.index].uv.y * h), h - 1)] = 1
+    rows = np.flatnonzero(facing); inside = np.zeros(h); inside[rows.min():rows.max() + 1] = 1
+    top *= np.convolve(np.pad(inside, 5, "edge"), np.ones(11) / 11, "valid")[:, None]
+    print("内壁的光", rows.min() / h, rows.max() / h, top[rows.min():rows.max():8].round(3).tolist())
+    px = np.clip(top[:, None] * color / np.maximum(color.mean(1, keepdims=True), 1e-4), 0, 1)
     px = np.where(px <= .0031308, px * 12.92, 1.055 * px ** (1 / 2.4) - .055)
     keep = bpy.data.images.new("keep", w, h); keep.colorspace_settings.name = "Non-Color"
     keep.pixels = np.concatenate([px, np.ones((h, w, 1))], 2).astype("f4").reshape(-1)
-    keep.filepath_raw = str(out / "bo_bounce.png"); keep.file_format = "PNG"; keep.save()
+    keep.filepath_raw = str(out / f"{style}_bounce.png"); keep.file_format = "PNG"; keep.save()
 
 
 def studio(censer, eye, cam, s, width):
     """博物馆拍铜器的打法：左上一块大柔光箱，右边一块弱的，灰色无缝纸从亮到暗。"""
     for x in list(bpy.data.objects):
-        if x not in (censer, eye): bpy.data.objects.remove(x)
+        if x is not eye and x not in censer: bpy.data.objects.remove(x)
     s.world = bpy.data.worlds.new("dark"); s.world.color = (.02, .02, .02)
     paper = Nodes("paper"); paper.set("Base Color", (.30, .295, .29, 1)); paper.set("Roughness", .9)
     base = -.0819
@@ -573,25 +683,25 @@ def studio(censer, eye, cam, s, width):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("dump"); a.add_argument("out")
-    a.add_argument("--shot", default="burn"); a.add_argument("--probe", action="store_true"); a.add_argument("--bake", action="store_true"); a.add_argument("--studio", action="store_true"); a.add_argument("--gloss", action="store_true"); a.add_argument("--bounce", action="store_true")
+    a.add_argument("--censer", default="bo", choices=SKINS); a.add_argument("--shot", default="burn"); a.add_argument("--probe", action="store_true"); a.add_argument("--bake", action="store_true"); a.add_argument("--ware", action="store_true"); a.add_argument("--studio", action="store_true"); a.add_argument("--gloss", action="store_true"); a.add_argument("--bounce", action="store_true")
     a.add_argument("--samples", type=int, default=128); a.add_argument("--width", type=int, default=660)
     a.add_argument("--exposure", type=float, default=0)
     o = a.parse_args(sys.argv[sys.argv.index("--") + 1:])
-    censer = build(o.dump)
+    censer = build(o.dump, o.censer)
     s = engine(o.samples)
-    if o.bake: return bake(censer, Path(o.out), o.width)
+    if o.bake: return bake(o.censer, censer, Path(o.out), o.width, o.ware)
     cam = bpy.data.cameras.new("camera"); eye = bpy.data.objects.new("camera", cam); bpy.context.collection.objects.link(eye); s.camera = eye
     cam.clip_start = .005
-    if o.bounce: return bounce(censer, Path(o.out), o.samples)
-    if o.gloss: return gloss(Path(o.out), ("rest", "work", "burn"), o.samples)
+    if o.bounce: return bounce(o.censer, censer, Path(o.out), o.samples)
+    if o.gloss: return gloss(o.censer, Path(o.out), ("rest", "work", "burn"), o.samples)
     if o.studio:
         studio(censer, eye, cam, s, o.width)
     elif o.probe:
         # 站在炉口上方一点往四周看：上面是屋子，下面是桌子和转盘。炉子自己藏起来。
         for x in list(bpy.data.objects):
-            if x.type == "MESH" and x is not censer and max((x.matrix_world @ v.co).z for v in x.data.vertices) > -.03 and \
+            if x.type == "MESH" and x not in censer and max((x.matrix_world @ v.co).z for v in x.data.vertices) > -.03 and \
                max(math.hypot(*(x.matrix_world @ v.co).xy) for v in x.data.vertices) < .125: x.hide_render = True
-        censer.hide_render = True
+        for x in censer: x.hide_render = True
         cam.type = "PANO"; cam.panorama_type = "EQUIRECTANGULAR"
         eye.location = at(0, -.02, 0); eye.rotation_euler = (math.pi / 2, 0, 0)
         s.render.resolution_x, s.render.resolution_y = o.width, o.width // 2
