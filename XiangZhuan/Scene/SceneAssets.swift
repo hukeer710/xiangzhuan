@@ -18,16 +18,16 @@ final class SceneAssets {
 
     private static let colors = [
         "wood_color", "ash_color", "powder_color", "burnt_color",
-        "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_glow",
+        "ember_cypress", "ember_sandal", "ember_agar", "ember_amber", "ember_jiangzhen", "ember_glow",
         "bronze_color", "gilt_color", "loose_color", "peacock_color",
         "brass_color", "honed_color", "bamboo_color", "feather_color", "glow",
-        "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color",
+        "crane_color", "pheasant_color", "pearl_color", "jade_color", "gourd_color", "marble_color", "luodian_color", "enamel_color", "leaf_color",
         "xuan_color",
     ]
     private static let normals = [
         "wood_normal", "ash_normal", "powder_normal", "burnt_normal",
         "bronze_normal", "gilt_normal", "brass_normal", "honed_normal", "bamboo_normal", "loose_normal", "feather_normal",
-        "crane_normal", "pheasant_normal", "enamel_normal", "xuan_normal", "paste_normal",
+        "crane_normal", "pheasant_normal", "enamel_normal", "leaf_normal", "xuan_normal", "paste_normal",
     ]
     private static let grays = ["wood_rough", "bronze_rough", "gilt_rough", "brass_rough", "honed_rough", "enamel_rough", "enamel_metal", "paste_rough"]
     private static let alphas = ["contact", "smoke", "vignette", "feather_alpha", "peacock_alpha", "crane_alpha", "pheasant_alpha"]

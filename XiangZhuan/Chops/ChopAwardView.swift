@@ -39,6 +39,10 @@ struct ChopAwardView: View {
                     VStack(spacing: Gap.pair) {
                         Text(level.name).textLevel(.hero)
                         Text(level.rule).textLevel(.note)
+                        // 只有头一次得到时才换来东西。
+                        if earned.level == 0, records.isFirst(earned), let reward = Unlocks.reward(of: chop.id) {
+                            Text("解锁了\(reward.spokenName)").textLevel(.note)
+                        }
                     }
                     .multilineTextAlignment(.center)
                     .accessibilityElement(children: .combine)
