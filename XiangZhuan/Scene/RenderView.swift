@@ -212,8 +212,10 @@ final class RenderView: UIView {
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
             // 指令交给显卡了，渲染线程就不再读场景，可以准备下一帧；不用等显卡画完，否则打香篆时会掉帧。
             try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, whenScheduled: { [weak self] _ in
+                // 现在就排队亮出来，系统会等显卡画完再换上。等画完了才由我们去叫，常常错过一次刷新：打香篆时一秒顿一两下。
+                frame.present()
                 DispatchQueue.main.async { self?.finish() }
-            }, onComplete: { _ in frame.present() })
+            }, onComplete: { _ in })
         } catch {
             isDrawing = false
             assertionFailure("场景画不出来：\(error)")
