@@ -709,4 +709,13 @@ final class IncenseScene: RenderedStage {
         let hit = camera.position - ray * (camera.position.y / ray.y)
         return [hit.x, hit.z]
     }
+
+    /// `deskPoint` 反过来：灰面那个高度上的一点，在屏幕的哪里。
+    func screenPoint(of point: SIMD2<Float>, in size: CGSize) -> CGPoint {
+        let half = tan(Shot.fieldOfView / 2 * .pi / 180)
+        let seen = camera.orientation.inverse.act([point.x, 0, point.y] - camera.position)
+        guard size.width > 0, seen.z < -0.01 else { return .zero }
+        let x = CGFloat(seen.x / -seen.z / half), y = CGFloat(seen.y / -seen.z / half)
+        return CGPoint(x: (x + 1) / 2 * size.width, y: size.height / 2 - y / 2 * size.width)
+    }
 }

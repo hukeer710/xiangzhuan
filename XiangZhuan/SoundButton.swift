@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 右上角的喇叭：点一下开关声音，长按打开声音设置。打香篆和香燃烧时没有菜单，就从这里进。
+/// 右上角的喇叭：点一下开关声音，长按打开设置。打香篆和香燃烧时没有菜单，就从这里进。
 struct SoundButton: View {
     @Environment(FocusModel.self) private var focus
     var onSettings: () -> Void
@@ -15,7 +15,7 @@ struct SoundButton: View {
             .onLongPressGesture(minimumDuration: 0.4, perform: onSettings)
             .accessibilityRepresentation {
                 Toggle("声音", isOn: $focus.isSoundOn)
-                    .accessibilityAction(named: "声音设置", onSettings)
+                    .accessibilityAction(named: "设置", onSettings)
             }
     }
 }

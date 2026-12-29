@@ -12,7 +12,8 @@ struct ContentView: View {
     @State private var showRecords = false
     @State private var showCollection = false
     @State private var showBook = false
-    @State private var showSound = false
+    @State private var showSettings = false
+    @AppStorage("guideStage") private var guide = GuideStage.ritual
     /// 得到了还没看过的印章：有的话，印谱的按钮上亮一个红点。
     @Query(filter: #Predicate<ChopRecord> { !$0.isSeen }) private var unseenChops: [ChopRecord]
     @State private var awards: ChopAwards?
@@ -27,6 +28,58 @@ struct ContentView: View {
     @State private var panelStart: CGFloat = 0
 
     var body: some View {
+        home
+        .overlay { if isGuiding { guideLayer } }
+        .logoLoading(until: isReady, isOpen: $isOpen)
+        .statusBarHidden(!isOpen)
+        .onChange(of: focus.phase) { _, phase in
+            if isGuiding {
+                if case .burning = phase { guide = .finished }
+                return
+            }
+            // 第一次打香篆时，如果手机没设锁屏密码，提前说明锁屏会让香熄灭。
+            if phase == .ritual, !didShowPasscodeHint, !PasscodeCheck.isPasscodeSet {
+                showPasscodeHint = true
+                didShowPasscodeHint = true
+            }
+        }
+        .tint(.brass)
+        .sheet(isPresented: $showRecords) { RecordsView() }
+        .fullScreenCover(isPresented: $showCollection) { CollectionView() }
+        .sheet(isPresented: $showBook) { ChopBookView() }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        // 有的印章跟着日子走，回到 App 时重算一次，红点才不会晚。
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { focus.reviewChops() } else { focus.stopTryingSound() }
+        }
+        // 开着 App 过了零点，节日可能刚开始或刚结束。
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in focus.reviewChops() }
+        .fullScreenCover(item: $awards) { awards in
+            ChopAwardView(awards: awards) {
+                focus.markChopsSeen()
+                self.awards = nil
+            }
+        }
+        // 先让人看到平时烧完的画面，再盖印。锁屏时烧完的，等回来了再说。
+        .task(id: scenePhase == .active && !isMenuOpen ? focus.newChops : []) {
+            guard !focus.newChops.isEmpty, scenePhase == .active else { return }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled, !isMenuOpen, !showRecords, !showCollection, !showBook, !showSettings else { return }
+            awards = ChopAwards(focus.newChops)
+        }
+        .modifier(RecordAlert(isOpen: isOpen))
+        .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
+            Button("知道了") {}
+        } message: {
+            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 无法区分锁屏和离开，锁屏超过 15 秒香也会熄灭。")
+        }
+    }
+
+    /// 还没亲手点燃过第一炉，打香篆时要示范。以前就在用的人不用看。
+    private var isGuiding: Bool { isOpen && !hidesInterface && guide != .finished && focus.isNewcomer }
+
+    /// 香炉、文字和按钮。
+    private var home: some View {
         // 每秒刷新一次；进度和剩余时间都由当前时间算出来。
         // 起点必须固定：写成 `.now` 会在每次重绘时重建计时，造成刷新循环。
         TimelineView(.periodic(from: .distantPast, by: 1)) { context in
@@ -45,60 +98,37 @@ struct ContentView: View {
             .background { textScrim }
             .opacity(hidesInterface ? 0 : 1)
             // 场景铺满整个屏幕，文字和按钮浮在上面。
-            .background {
-                IncenseSceneView(
-                    state: sceneState(at: now),
-                    scene: focus.scene,
-                    controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: max(screenHeight - panelStart, 0), trailing: 0),
-                    onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil,
-                    onReady: { isReady = true }
-                )
-                .background(Color("LaunchBackground"))
-                .ignoresSafeArea()
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { screenHeight = $0 }
-            }
+            .background { desk(at: now) }
             .overlay(alignment: .topTrailing) { if !hidesInterface { soundToggle } }
             .overlay(alignment: .top) { if !hidesInterface, focus.phase == .idle { purpose } }
             .overlay(alignment: .topLeading) { if !hidesInterface { topButtons } }
             .onChange(of: now) { _, newValue in focus.tick(at: newValue) }
         }
-        .logoLoading(until: isReady, isOpen: $isOpen)
-        .statusBarHidden(!isOpen)
-        .onChange(of: focus.phase) { _, phase in
-            // 第一次打香篆时，如果手机没设锁屏密码，提前说明锁屏会让香熄灭。
-            if phase == .ritual, !didShowPasscodeHint, !PasscodeCheck.isPasscodeSet {
-                showPasscodeHint = true
-                didShowPasscodeHint = true
-            }
-        }
-        .tint(.brass)
-        .sheet(isPresented: $showRecords) { RecordsView() }
-        .fullScreenCover(isPresented: $showCollection) { CollectionView() }
-        .sheet(isPresented: $showBook) { ChopBookView() }
-        .sheet(isPresented: $showSound) { SoundSettingsView() }
-        // 有的印章跟着日子走，回到 App 时重算一次，红点才不会晚。
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { focus.reviewChops() } else { focus.stopTryingSound() }
-        }
-        // 开着 App 过了零点，节日可能刚开始或刚结束。
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in focus.reviewChops() }
-        .fullScreenCover(item: $awards) { awards in
-            ChopAwardView(awards: awards) {
-                focus.markChopsSeen()
-                self.awards = nil
-            }
-        }
-        // 先让人看到平时烧完的画面，再盖印。锁屏时烧完的，等回来了再说。
-        .task(id: scenePhase == .active && !isMenuOpen ? focus.newChops : []) {
-            guard !focus.newChops.isEmpty, scenePhase == .active else { return }
-            try? await Task.sleep(for: .seconds(1.8))
-            guard !Task.isCancelled, !isMenuOpen, !showRecords, !showCollection, !showBook, !showSound else { return }
-            awards = ChopAwards(focus.newChops)
-        }
-        .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
-            Button("知道了") {}
-        } message: {
-            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 无法区分锁屏和离开，锁屏超过 15 秒香也会熄灭。")
+    }
+
+    /// 桌面和香炉，铺满整个屏幕。
+    private func desk(at now: Date) -> some View {
+        IncenseSceneView(
+            state: sceneState(at: now),
+            scene: focus.scene,
+            controls: EdgeInsets(top: topBarEnd, leading: 0, bottom: max(screenHeight - panelStart, 0), trailing: 0),
+            onTouch: focus.phase == .ritual ? { focus.ritualTouch($0) } : nil,
+            isCovered: isTalking,
+            onReady: { isReady = true }
+        )
+        .background(Color("LaunchBackground"))
+        .ignoresSafeArea()
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { screenHeight = $0 }
+    }
+
+    /// 引导正在讲规则，炉子不接触摸。
+    private var isTalking: Bool { isGuiding && GuideLayer.isTalking(guide, focus) }
+
+    private var guideLayer: some View {
+        GuideLayer(stage: $guide, panelStart: panelStart) {
+            // 有没有锁屏密码，引导里已经一起说了。
+            didShowPasscodeHint = true
+            focus.requestNotifications()
         }
     }
 
@@ -210,7 +240,7 @@ struct ContentView: View {
     }
 
     private var soundToggle: some View {
-        SoundButton { showSound = true }
+        SoundButton { showSettings = true }
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarEnd = $0 }
@@ -252,7 +282,7 @@ struct ContentView: View {
             // 先算好再打开，新得到的才会一起展示。
             focus.reviewChops()
             showBook = true
-        case .sound: showSound = true
+        case .settings: showSettings = true
         }
     }
 
@@ -354,6 +384,23 @@ struct ContentView: View {
             return String(format: "%02d:%02d", left / 60, left % 60)
         case .completed: return "一炉香烧完了"
         case .extinguished: return "香灭了"
+        }
+    }
+}
+
+/// 记录打不开或没存上时说一声，不能悄悄丢。
+private struct RecordAlert: ViewModifier {
+    /// 加载画面让开了。
+    var isOpen: Bool
+    @Environment(FocusModel.self) private var focus
+
+    func body(content: Content) -> some View {
+        let isShut = focus.recordProblem == .cannotOpen
+        let isShown = Binding { isOpen && focus.recordProblem != nil } set: { if !$0 { focus.recordProblem = nil } }
+        content.alert(isShut ? "打不开专注记录" : "没能保存专注记录", isPresented: isShown) {
+            Button("知道了") {}
+        } message: {
+            Text(isShut ? "这次打开期间的记录不会保存。请检查手机的剩余空间，然后重新打开 App。" : "请检查手机的剩余空间。在关闭 App 之前，会在下次保存时重试。")
         }
     }
 }

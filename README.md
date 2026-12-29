@@ -99,7 +99,7 @@ swift test --package-path Packages/FocusEngine
 | `Packages/FocusEngine/` | Pure Swift logic: focus sessions, unlocks and seal geometry, with tests |
 | `Shared/` | Code shared by the app and the widget |
 | `Tools/` | Scripts that generate textures, sounds and thumbnails |
-| `Config/` | Signing configuration |
+| `Config/` | Version number and signing configuration |
 
 ## License
 

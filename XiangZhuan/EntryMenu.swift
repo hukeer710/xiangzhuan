@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 首页左上角的按钮：点一下，四个入口从它那里一个个落下来，在它下面排成一列，只有图案；再点或者点别处就收回去。
 struct EntryMenu: View {
-    enum Choice: CaseIterable { case records, collection, book, sound }
+    enum Choice: CaseIterable { case records, collection, book, settings }
 
     @Binding var isOpen: Bool
     /// 有得到了还没看过的印章：收着时红点挂在按钮上，打开后挂在印谱上。
@@ -15,13 +15,13 @@ struct EntryMenu: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             // 点别处只是收起来，不会同时转动香炉、按到"开始"。
-            if isOpen {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .ignoresSafeArea()
-                    .gesture(DragGesture(minimumDistance: 0).onEnded { _ in set(false) })
-                    .accessibilityHidden(true)
-            }
+            // 一直留着，只切换接不接触摸：放在 if 里的话，收起的动画没走完时它还在，会吃掉紧接着的一次点按。
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .gesture(DragGesture(minimumDistance: 0).onEnded { _ in set(false) })
+                .allowsHitTesting(isOpen)
+                .accessibilityHidden(true)
             ZStack {
                 shade
                 ForEach(Array(Choice.allCases.enumerated()), id: \.element) { index, choice in
@@ -81,7 +81,7 @@ struct EntryMenu: View {
                 case .records: Image(systemName: "calendar")
                 case .collection: DrawnIcon(kind: .cabinet)
                 case .book: DrawnIcon(kind: .chop)
-                case .sound: Image(systemName: "slider.horizontal.3")
+                case .settings: Image(systemName: "slider.horizontal.3")
                 }
             }
             .topButton()
@@ -98,7 +98,7 @@ struct EntryMenu: View {
         case .records: "专注记录"
         case .collection: "收藏柜"
         case .book: "印谱"
-        case .sound: "声音设置"
+        case .settings: "设置"
         }
     }
 

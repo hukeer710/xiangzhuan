@@ -73,11 +73,29 @@ final class FocusRecord {
     }
 }
 
+/// 记录库出了什么问题。平时是空的；有了就在首页弹出来，不能悄悄丢记录。
+@MainActor @Observable
+final class RecordHealth {
+    enum Problem {
+        /// 打不开，这次运行期间的记录只在内存里。
+        case cannotOpen
+        /// 打开了，但写不进去。
+        case cannotSave
+    }
+    var problem: Problem?
+}
+
 /// 写入专注记录。同一炉香（点燃时刻相同）只记一次：
 /// App 重开、状态重复同步时都可能再次碰到同一个结果。
 @MainActor
 struct RecordStore {
     let context: ModelContext
+    let health = RecordHealth()
+
+    /// 写进磁盘。没写成的还留在内存里，下次保存时会再试。
+    func commit() {
+        do { try context.save() } catch { if health.problem == nil { health.problem = .cannotSave } }
+    }
 
     /// 记下一炉香。返回是否真的新写入了一条（已经记过就返回 false）。
     @discardableResult
@@ -87,7 +105,7 @@ struct RecordStore {
         existing.fetchLimit = 1
         guard (try? context.fetchCount(existing)) == 0 else { return false }
         context.insert(FocusRecord(result, loadout: loadout, isHandmade: isHandmade, tagID: tagID))
-        try? context.save()
+        commit()
         return true
     }
 

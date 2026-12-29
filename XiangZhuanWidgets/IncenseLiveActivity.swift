@@ -75,7 +75,7 @@ private struct Shown {
     var subtitle: String {
         switch kind {
         case .burning: "放下手机，静一静"
-        case .away: "回到香篆，香还能接着烧"
+        case .away: "回到思缕，香还能接着烧"
         case .completed: "起来走走，喝口水"
         case .extinguished: "离开太久，下次再来"
         }
