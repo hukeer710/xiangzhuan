@@ -65,6 +65,7 @@ public struct RidgeMesh: Sendable {
         let isFine = shape.isFine
         let section = isFine ? Self.fineSection : Self.section
         let k = section.count
+        columns = k
 
         for i in 0..<count {
             let t = Float(i) / Float(count - 1)
@@ -144,6 +145,32 @@ public struct RidgeMesh: Sendable {
         }
     }
 
+    /// 贴图改成按俯视铺一整张，图边离正中 `half` 米。侧面照样展开着铺，颗粒不会拉成一条条的。
+    public func spread(over half: Float) -> SurfaceMesh {
+        var flat = surface
+        func uv(_ p: SIMD2<Float>) -> SIMD2<Float> { [0.5 + p.x / half / 2, 0.5 - p.y / half / 2] }
+        // 脊上的一排排截面在前，散落的碎粒在后。
+        let k = columns
+        for i in 0..<stations {
+            let row = i * k..<(i + 1) * k
+            let a = surface.positions[row.lowerBound], b = surface.positions[row.upperBound - 1]
+            let center = SIMD2(a.x + b.x, a.z + b.z) / 2, wide = SIMD2(b.x - a.x, b.z - a.z)
+            let side = simd_length(wide) > 1e-9 ? simd_normalize(wide) : [1, 0], forward = SIMD2(side.y, -side.x)
+            var reached: [Float] = [0]
+            for j in row.dropFirst() { reached.append(reached[reached.count - 1] + simd_distance(surface.positions[j], surface.positions[j - 1])) }
+            // 侧面展开比粉脊宽，往回收一些：不收会取到旁边那条线的颜色，收足了颗粒会拉成条纹。
+            let middle = reached[k - 1] / 2, shrink = middle > 1e-9 ? (simd_length(wide) / 2 / middle).squareRoot() : 1
+            for (j, v) in row.enumerated() {
+                flat.uvs[v] = uv(center + side * (reached[j] - middle) * shrink)
+                let along = surface.tangents[v], across = surface.bitangents[v]
+                flat.tangents[v] = along * forward.x + across * side.x
+                flat.bitangents[v] = -(along * forward.y + across * side.y)
+            }
+        }
+        for v in stations * k..<surface.positions.count { flat.uvs[v] = uv([surface.positions[v].x, surface.positions[v].z]) }
+        return flat
+    }
+
     /// 进度 `fraction`（按整条路径算）对应的索引位置。
     /// - Parameter rule: 落在两个截面之间时往哪边取。要和相邻的一段接上时，取多一点，宁可重叠也不留缝。
     public func indexOffset(at fraction: Float, rounding rule: FloatingPointRoundingRule = .toNearestOrEven) -> Int {
@@ -153,6 +180,9 @@ public struct RidgeMesh: Sendable {
 
     /// 两头各伸出路径多远，按路径长度的几成算。
     private var overhang: Float = 0
+
+    /// 一排截面有几个点。
+    private var columns = 0
 
     /// 贴在灰面上的一条带子，比粉脊宽，给脚下的细粉和贴地的暗影用。
     /// 贴图上 0.5 是正中，1 是离路径 `reach` 的地方，两边、两头都按这个距离算；沿路径一格是 8 个 `reach`。

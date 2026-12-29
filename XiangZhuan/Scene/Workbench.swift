@@ -123,10 +123,10 @@ final class Workbench {
     }
 
     func setPowder(_ style: PowderStyle, assets: SceneAssets) {
-        let t = style.tint
-        let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
-        heap.model?.materials = [assets.dust("powder", tint: tint, tile: [0.5, 0.5])]
-        boxPowder.model?.materials = [assets.dust("powder", tint: tint, tile: [1.3, 1.3])]
+        let tint = style.tint.uiColor
+        let mixed = assets.trial?[style]?.mixed
+        heap.model?.materials = [mixed ?? assets.dust("powder", tint: tint, tile: [0.5, 0.5])]
+        boxPowder.model?.materials = [mixed ?? assets.dust("powder", tint: tint, tile: [1.3, 1.3])]
 
         var e = ParticleEmitterComponent()
         e.emitterShape = .sphere
@@ -143,7 +143,9 @@ final class Workbench {
         e.mainEmitter.sizeVariation = 0.0002
         e.mainEmitter.spreadingAngle = 0.22
         e.mainEmitter.acceleration = [0, -1.6, 0]
-        e.mainEmitter.color = .constant(.single(tint))
+        // 彩香撒下来是几种颜色混着的。
+        func shade(_ c: SIMD3<Float>) -> UIColor { UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1) }
+        e.mainEmitter.color = style.paint.map { .constant(.random(a: shade($0.grains.0), b: shade($0.grains.1))) } ?? .constant(.single(tint))
         e.mainEmitter.blendMode = .alpha
         e.mainEmitter.isLightingEnabled = false
         e.isEmitting = false

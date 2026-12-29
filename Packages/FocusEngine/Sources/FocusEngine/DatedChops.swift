@@ -189,6 +189,14 @@ extension ChopBook {
             .min { $0.window.start < $1.window.start }
     }
 
+    /// 这一刻正在过的节日（节令印的 id）。
+    public static func openFestivals(at now: Date, calendar: Calendar = .current) -> Set<String> {
+        let year = gregorian(calendar).component(.year, from: now)
+        // 元旦从前一年的最后一天算起，所以下一年的也要看。
+        return Set([year, year + 1].flatMap { y in festivals.compactMap { issue($0, occasion: "\(y)", calendar: calendar) } }
+            .filter { $0.isOpen(at: now) }.map(\.chop.id))
+    }
+
     // MARK: - 判定
 
     /// 过记录时，有日子的印章数到了多少。

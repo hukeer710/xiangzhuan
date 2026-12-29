@@ -6,6 +6,7 @@ import SwiftUI
 struct Tint: Equatable, Sendable {
     var r: Float, g: Float, b: Float
     var color: Color { Color(red: Double(r), green: Double(g), blue: Double(b)) }
+    var uiColor: UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1) }
 }
 
 // 下面每个枚举对应一类收藏品，名字就是收藏品 id 的后半截，第一个是默认款。
@@ -16,6 +17,8 @@ enum CenserStyle: String, CaseIterable, Sendable { case bo, qiaoer, li, ru, youe
 /// 香粉的种类。名字对应贴图 `ember_xxx`。
 enum PowderStyle: String, CaseIterable, Sendable {
     case cypress, sandal, agar, amber, jiangzhen
+    /// 烟花篆、小羊篆自带的彩香，颜色见 `FestivePaint`。
+    case fireworks, lamb
 
     /// 改颜色时要同步改 `Tools/bake_textures.py` 里的 POWDERS，再重做 ember 贴图。
     var tint: Tint {
@@ -25,8 +28,20 @@ enum PowderStyle: String, CaseIterable, Sendable {
         case .agar: Tint(r: 0.30, g: 0.205, b: 0.145)
         case .amber: Tint(r: 0.72, g: 0.45, b: 0.15)
         case .jiangzhen: Tint(r: 0.42, g: 0.17, b: 0.21)
+        // 脚下散开的细粉，各种颜色混在一起。
+        case .fireworks, .lamb: Tint(r: 0.86, g: 0.69, b: 0.58)
         }
     }
+
+    /// 不是一种颜色，要照着哪张图上色。
+    var paint: FestivePaint? {
+        switch self {
+        case .fireworks: .fireworks
+        case .lamb: .lamb
+        default: nil
+        }
+    }
+    var isPainted: Bool { paint != nil }
 }
 
 /// 转盘。
@@ -183,7 +198,7 @@ enum Appearance {
 
 /// 篆模用什么铜打的。一看颜色就知道是哪一档。
 enum MoldMetal: Int, Sendable {
-    /// 黄铜：一开始就有的基础款。
+    /// 黄铜：一开始就有的基础款，和节日里开放的。
     case brass
     /// 白铜：基础款烧熟了得来的。
     case silver
@@ -202,7 +217,7 @@ enum MoldMetal: Int, Sendable {
 extension SealPattern {
     var metal: MoldMetal {
         switch self {
-        case .yun, .ruyi, .lian, .mei, .shou, .fu: .brass
+        case .yun, .ruyi, .lian, .mei, .shou, .fu, .yang, .yanhua: .brass
         case .hulu, .tong, .shidi, .xi, .lu, .baike: .silver
         case .tao, .xing, .shan, .die, .ju, .bianfu, .haishui, .xue, .huiwen, .pan, .baoxiang, .wugeng, .xinggui: .black
         }

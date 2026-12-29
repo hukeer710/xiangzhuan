@@ -27,6 +27,17 @@ struct DatedChopTests {
         for i in 0..<6 { #expect(ChopBook.monthly[i].levels.map(\.rule) == ChopBook.monthly[i + 6].levels.map(\.rule)) }
     }
 
+    @Test("节日篆模跟着春节那几天开放，前后一分钟都不算")
+    func openFestivals() {
+        func open(_ date: Date) -> Bool { ChopBook.openFestivals(at: date, calendar: Self.calendar).contains("festival.spring") }
+        #expect(!open(Self.on(2027, 2, 5, 23, 59)))
+        #expect(open(Self.on(2027, 2, 6, 0, 0)))
+        #expect(open(Self.on(2027, 2, 12, 23, 59)))
+        #expect(!open(Self.on(2027, 2, 13, 0, 0)))
+        #expect(ChopBook.openFestivals(at: Self.on(2026, 12, 31), calendar: Self.calendar) == ["festival.newyear"])
+        #expect(ChopBook.openFestivals(at: Self.on(2027, 1, 1), calendar: Self.calendar) == ["festival.newyear"])
+    }
+
     @Test("2027 年的节日期限和规则文档一致", arguments: [
         ("newyear", [12, 31, 1, 1]), ("spring", [2, 6, 2, 12]), ("lantern", [2, 18, 2, 22]), ("qingming", [4, 4, 4, 6]), ("dragonboat", [6, 7, 6, 9]),
         ("qixi", [8, 7, 8, 9]), ("midautumn", [9, 14, 9, 16]), ("chongyang", [10, 7, 10, 9]), ("solstice", [12, 21, 12, 23]),

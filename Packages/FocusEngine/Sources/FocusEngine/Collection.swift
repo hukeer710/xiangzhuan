@@ -27,6 +27,7 @@ public enum CollectionCategory: String, CaseIterable, Codable, Sendable {
 /// - 工具：亲手打香篆打出来的，快速打篆不算
 /// - 香炉、香粉：专注的时间攒出来的
 /// - 另有几件只跟着印章来，得到那枚印章就有
+/// - 节日篆模：过节那几天都能用，用它烧完一炉就一直留着
 public enum UnlockRule: Hashable, Sendable {
     case free
     /// 用某一件篆模烧完几炉。
@@ -37,6 +38,8 @@ public enum UnlockRule: Hashable, Sendable {
     case minutes(Int)
     /// 得到某一枚印章，哪一档都算。
     case chop(String)
+    /// 哪个节日开放（节令印的 id，日子也跟它一样）。
+    case festival(String)
 }
 
 /// 一件可以解锁的收藏品。这里只有名字和解锁条件；长什么样由 App 决定。
@@ -61,6 +64,9 @@ public struct CollectionItem: Identifiable, Hashable, Sendable {
 
     /// 单独提起时怎么叫：篆模后面加个"篆"字，"星轨"才知道是什么。
     public var spokenName: String { category == .mold ? "\(name)篆" : name }
+
+    /// 只在节日开放。
+    public var isSeasonal: Bool { if case .festival = rule { true } else { false } }
 
     /// 可以选的时长，5 分钟一档。
     public var minuteChoices: [Int] { minutes.map { Array(stride(from: $0.lowerBound, through: $0.upperBound, by: 5)) } ?? [] }
@@ -94,6 +100,8 @@ public enum Catalog {
         .init("mold.baoxiang", .mold, "宝相花", nil, .mastery(mold: "mold.fu", count: 5), minutes: 90...120),
         .init("mold.wugeng", .mold, "五更香印", nil, .mastery(mold: "mold.baike", count: 3), minutes: 120...180),
         .init("mold.xinggui", .mold, "星轨", nil, .chop("days"), minutes: 60...90),
+        .init("mold.yang", .mold, "小羊", nil, .festival("festival.spring"), minutes: 40...55),
+        .init("mold.yanhua", .mold, "烟花", nil, .festival("festival.newyear"), minutes: 60...90),
 
         .init("censer.bo", .censer, "素铜钵炉", "最普通的铜炉，没有花纹。", .free),
         .init("censer.qiaoer", .censer, "桥耳宣炉", "宣德炉的样式，炉耳像两座小桥。", .minutes(2 * 60)),
@@ -157,8 +165,17 @@ public enum Catalog {
     }
 
     public static func item(id: String) -> CollectionItem? {
-        all.first { $0.id == id }
+        all.first { $0.id == id } ?? ownIncense.values.first { $0.id == id }
     }
+
+    /// 有的节日篆模配着自己的香粉，不能换。这些香粉不单独收藏，也不算进总数。
+    private static let ownIncense: [String: CollectionItem] = [
+        "mold.yang": .init("incense.lamb", .incense, "彩香", "小羊篆专用，不能更换。", .free),
+        "mold.yanhua": .init("incense.fireworks", .incense, "彩香", "烟花篆专用，不能更换。", .free),
+    ]
+
+    /// 这件篆模自带的香粉；能自己选香粉的返回 nil。
+    public static func ownIncense(of mold: CollectionItem) -> CollectionItem? { ownIncense[mold.id] }
 
     public static func defaultItem(for category: CollectionCategory) -> CollectionItem {
         items(in: category)[0]
@@ -175,13 +192,16 @@ public struct Practice: Equatable, Sendable {
     public var perMold: [String: Int]
     /// 得到过的印章（`Chop.id`）。得到以后不收回，跟着它来的东西也就不收回。
     public var chops: Set<String>
+    /// 正在过的节日（节令印的 id）。
+    public var openFestivals: Set<String>
 
-    public init(completed: Int = 0, handmade: Int = 0, minutes: Int = 0, perMold: [String: Int] = [:], chops: Set<String> = []) {
+    public init(completed: Int = 0, handmade: Int = 0, minutes: Int = 0, perMold: [String: Int] = [:], chops: Set<String> = [], openFestivals: Set<String> = []) {
         self.completed = completed
         self.handmade = handmade
         self.minutes = minutes
         self.perMold = perMold
         self.chops = chops
+        self.openFestivals = openFestivals
     }
 }
 
@@ -201,15 +221,28 @@ public enum Unlocks {
         case let .handmade(count): (min(practice.handmade, count), count)
         case let .minutes(count): (min(practice.minutes, count), count)
         case let .chop(id): (practice.chops.contains(id) ? 1 : 0, 1)
+        case .festival: (min(practice.perMold[item.id, default: 0], 1), 1)
         }
     }
 
-    public static func isUnlocked(_ item: CollectionItem, _ practice: Practice) -> Bool {
+    /// 已经是自己的了，以后一直能用。
+    public static func isKept(_ item: CollectionItem, _ practice: Practice) -> Bool {
         let t = tally(item, practice)
         return t.done >= t.goal
     }
 
-    /// 还差什么，写给人看的一句话；已解锁返回 nil。
+    /// 现在能不能用。正在过节的，还没留下也能用。
+    public static func isUnlocked(_ item: CollectionItem, _ practice: Practice) -> Bool {
+        isKept(item, practice) || isOnLoan(item, practice)
+    }
+
+    /// 只在这个节日里能用，还没有留下来。
+    public static func isOnLoan(_ item: CollectionItem, _ practice: Practice) -> Bool {
+        guard case let .festival(id) = item.rule else { return false }
+        return practice.openFestivals.contains(id) && !isKept(item, practice)
+    }
+
+    /// 还差什么，写给人看的一句话；已经留下的返回 nil。
     public static func hint(for item: CollectionItem, _ practice: Practice) -> String? {
         let t = tally(item, practice), left = t.goal - t.done
         guard left > 0 else { return nil }
@@ -222,6 +255,9 @@ public enum Unlocks {
             guard let chop = ChopBook.chop(id: id) else { return nil }
             // 只给提示的印章，得到之前连名字也不说。
             return chop.riddle.map { "解开「\($0)」后解锁" } ?? "得到「\(chop.levels[0].name)」印后解锁"
+        case let .festival(id):
+            let name = ChopBook.chop(id: id)?.levels[0].name ?? "节日"
+            return isOnLoan(item, practice) ? "\(name)限时，烧完一炉即可保留" : "\(name)期间开放，烧完一炉即可保留"
         }
     }
 
@@ -232,15 +268,15 @@ public enum Unlocks {
         return tenths % 10 == 0 ? "\(tenths / 10) 小时" : "\(tenths / 10).\(tenths % 10) 小时"
     }
 
-    /// 从 `old` 到 `new` 新解锁的收藏品。
+    /// 从 `old` 到 `new` 新解锁的收藏品。节日开放不算，留下来才算。
     public static func newlyUnlocked(from old: Practice, to new: Practice) -> [CollectionItem] {
-        Catalog.all.filter { !isUnlocked($0, old) && isUnlocked($0, new) }
+        Catalog.all.filter { !isKept($0, old) && isKept($0, new) }
     }
 
     /// 得到这枚印章就有的收藏品。
     public static func reward(of chopID: String) -> CollectionItem? { Catalog.all.first { $0.rule == .chop(chopID) } }
 
-    /// 最接近解锁的一件；全部解锁返回 nil。
+    /// 最接近解锁的一件；全部解锁返回 nil。节日篆模要等日子，不提。
     public static func next(_ practice: Practice) -> CollectionItem? {
         func share(_ item: CollectionItem) -> Double {
             let t = tally(item, practice)
@@ -254,10 +290,10 @@ public enum Unlocks {
             case let .handmade(count): count * 25
             case let .minutes(count): count
             // 说不准要多久，排在最后。
-            case .chop: .max
+            case .chop, .festival: .max
             }
         }
-        return Catalog.all.filter { !isUnlocked($0, practice) }
+        return Catalog.all.filter { !$0.isSeasonal && !isKept($0, practice) }
             .max { (share($0), -cost($0)) < (share($1), -cost($1)) }
     }
 }
@@ -274,11 +310,20 @@ public struct Loadout: Codable, Equatable, Sendable {
     }
 
     public subscript(category: CollectionCategory) -> CollectionItem {
-        get { selection[category.rawValue].flatMap(Catalog.item(id:)) ?? Catalog.defaultItem(for: category) }
+        get {
+            // 自带香粉的篆模，用它的时候别的香粉不算数；换回别的篆模，还是原来选的那种。
+            if category == .incense, let own = Catalog.ownIncense(of: chosen(.mold)) { return own }
+            return chosen(category)
+        }
         set {
             precondition(newValue.category == category)
             selection[category.rawValue] = newValue.id
         }
+    }
+
+    /// 自己选的那一件。
+    private func chosen(_ category: CollectionCategory) -> CollectionItem {
+        selection[category.rawValue].flatMap { id in Catalog.all.first { $0.id == id } } ?? Catalog.defaultItem(for: category)
     }
 
     public mutating func equip(_ item: CollectionItem) {
@@ -303,7 +348,7 @@ public struct Loadout: Codable, Equatable, Sendable {
         var result = Loadout()
         result.chosenMinutes = chosenMinutes
         for category in CollectionCategory.allCases {
-            let item = self[category]
+            let item = chosen(category)
             if Unlocks.isUnlocked(item, practice) { result[category] = item }
         }
         return result

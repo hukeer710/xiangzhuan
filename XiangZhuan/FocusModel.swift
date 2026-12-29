@@ -75,10 +75,27 @@ final class FocusModel {
 
     /// 进度跟着日子走，过了一天要重算。回到 App、打开印谱时各叫一次。
     func reviewChops() {
+        refreshFestivals()
         let review = records.reviewChops()
         note(review)
         // 补发了印章，跟着它来的收藏品也有了。
         if !review.fresh.isEmpty { finished = records.practice() }
+    }
+
+    /// 正在过的节日，决定节日篆模能不能用。一炉开始以后就不再变：跨过了最后一天，这一炉照样算数。
+    private var openFestivals: Set<String> = []
+
+    private func refreshFestivals() {
+        guard phase == .idle else { return }
+        let before = loadout[.mold]
+        openFestivals = ChopBook.openFestivals(at: ChopClock.now)
+        // 节日过完了，没留下来的篆模收回去，换回默认的。
+        if chosenLoadout[.mold].isSeasonal, !isUnlocked(chosenLoadout[.mold]) { chosenLoadout = loadout }
+        // 模具换了，灰面上那个旧香篆就对不上了。
+        if loadout[.mold] != before {
+            oldSeal = nil
+            prepareTable()
+        }
     }
 
     private func note(_ review: ChopBook.Review) { chopTally = review.tally }
@@ -100,21 +117,23 @@ final class FocusModel {
 
     /// 算解锁用的成绩。调试时可以用 `-bonusCompletions 10` 当作每块模具都多烧了 10 炉。
     var practice: Practice {
+        var practice = finished
+        practice.openFestivals = openFestivals
         #if DEBUG
         let bonus = UserDefaults.standard.integer(forKey: "bonusCompletions")
         if bonus > 0 {
-            var p = finished
-            p.completed += bonus
-            p.handmade += bonus
-            p.minutes += bonus * 60
-            for mold in Catalog.items(in: .mold) { p.perMold[mold.id, default: 0] += bonus }
-            return p
+            practice.completed += bonus
+            practice.handmade += bonus
+            practice.minutes += bonus * 60
+            for mold in Catalog.items(in: .mold) where !mold.isSeasonal { practice.perMold[mold.id, default: 0] += bonus }
         }
         #endif
-        return finished
+        return practice
     }
 
     func isUnlocked(_ item: CollectionItem) -> Bool { Unlocks.isUnlocked(item, practice) }
+    /// 只在这个节日里能用，还没有留下来。
+    func isOnLoan(_ item: CollectionItem) -> Bool { Unlocks.isOnLoan(item, practice) }
 
     /// 这一炉烧多少分钟，只能在当前模具的范围里调。
     var minutes: Int {
@@ -227,6 +246,8 @@ final class FocusModel {
         finished = store.practice()
         tags = store.tags()
         session = Self.loadSession() ?? FocusSession()
+        // 上次的一炉还没完：开始时用的节日篆模接着用，哪怕节日已经过了。
+        if phase != .idle, case let .festival(id) = chosenLoadout[.mold].rule { openFestivals = [id] }
         // 以前的记录够得上的印章，这时补发；打开印谱时一起展示。
         reviewChops()
         // App 被系统杀掉后重新启动：先只看该烧完还是该灭。
@@ -265,6 +286,9 @@ final class FocusModel {
         // 每一炉都用新的会话，调试时长的改动也能立刻生效。
         switch session.phase {
         case .idle, .completed, .extinguished:
+            // 从烧完的画面直接开始下一炉，中间没有回到空闲，先收拾好。
+            if session.phase != .idle { update { $0.reset() } }
+            refreshFestivals()
             update { session in
                 session = FocusSession(config: config)
                 session.beginRitual()
@@ -294,6 +318,7 @@ final class FocusModel {
         update { $0.cancelRitual() }
         // 做到一半放弃：灰已经动过了，下次从松散的旧灰开始。
         oldSeal = nil
+        refreshFestivals()
         prepareTable()
     }
 
@@ -318,6 +343,7 @@ final class FocusModel {
         // 烧剩的灰还在炉里，下一炉先把它拨散。
         oldSeal = progress(at: .now)
         update { $0.reset() }
+        refreshFestivals()
         prepareTable()
         newUnlocks = []
         newChops = []

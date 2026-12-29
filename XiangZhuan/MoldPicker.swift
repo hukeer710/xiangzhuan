@@ -24,10 +24,10 @@ struct MoldPicker: View {
                         .frame(minWidth: 140)
                     step("plus", "延长时间", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
                 }
-                Text("\(mold.name) · \(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分钟").textLevel(.note)
+                Text("\(mold.name) · \(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分钟\(focus.isOnLoan(mold) ? " · 节日限时" : "")").textLevel(.note)
                     .multilineTextAlignment(.center)
             }
-            RingStrip(items: molds, ringed: $ringed) { "\($0.name)篆，\($0.minutes!.lowerBound) 到 \($0.minutes!.upperBound) 分钟" }
+            RingStrip(items: molds, ringed: $ringed) { "\($0.name)篆，\($0.minutes!.lowerBound) 到 \($0.minutes!.upperBound) 分钟\(focus.isOnLoan($0) ? "，节日限时" : "")" }
         }
         .onAppear { ringed = current.id }
         // 在收藏柜里换了，回来时圈里也跟着换。

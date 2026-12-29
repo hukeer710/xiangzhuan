@@ -14,7 +14,10 @@ struct CollectionView: View {
     @State private var placed: CollectionItem?
 
     private var items: [CollectionItem] {
-        category == .mold ? [MoldMetal.brass, .silver, .black].flatMap(Self.molds) : Catalog.items(in: category)
+        if category == .mold { return [MoldMetal.brass, .silver, .black].flatMap(Self.molds) }
+        // 篆模自带香粉时没得选，只摆这一种。
+        if category == .incense, let own = Catalog.ownIncense(of: focus.loadout[.mold]) { return [own] }
+        return Catalog.items(in: category)
     }
     private var shown: CollectionItem { items.first { $0.id == ringed } ?? focus.loadout[category] }
 
@@ -67,10 +70,11 @@ struct CollectionView: View {
 
     private var details: some View {
         let hint = Unlocks.hint(for: shown, focus.practice)
+        // 节日里开放的，写着怎么留下来，但不上锁。
         return VStack(spacing: Gap.pair) {
             Text(shown.name).textLevel(.hero)
             HStack(spacing: Gap.tight) {
-                if hint != nil { Image(systemName: "lock.fill").imageScale(.small) }
+                if !focus.isUnlocked(shown) { Image(systemName: "lock.fill").imageScale(.small) }
                 Text(hint ?? shown.minutes.map { "\($0.lowerBound)–\($0.upperBound) 分钟" } ?? shown.detail ?? "")
                     // 平时只占一行，换一件时下面不会上下跳；字调得很大时一行放不下，才折行。
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
@@ -99,7 +103,8 @@ struct CollectionView: View {
     }
 
     private func tab(for each: CollectionCategory, _ proxy: ScrollViewProxy) -> some View {
-        let items = Catalog.items(in: each)
+        // 节日的篆模要等日子，能用的时候才算进总数。
+        let items = Catalog.items(in: each).filter { !$0.isSeasonal || focus.isUnlocked($0) }
         let owned = items.filter(focus.isUnlocked).count
         let isCurrent = each == category
         return Button {
@@ -148,10 +153,9 @@ struct CollectionView: View {
         var parts = [item.name]
         if let range = item.minutes { parts.append("\(range.lowerBound) 到 \(range.upperBound) 分钟") }
         if let hint = Unlocks.hint(for: item, focus.practice) {
-            parts.append("未解锁，\(hint)")
-        } else if focus.loadout[item.category] == item {
-            parts.append("使用中")
+            parts.append(focus.isUnlocked(item) ? hint : "未解锁，\(hint)")
         }
+        if focus.loadout[item.category] == item { parts.append("使用中") }
         return parts.joined(separator: "，")
     }
 }
