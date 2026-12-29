@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// 首页左上角的按钮：点一下，三个入口从它那里一个个落下来，在它下面排成一列，只有图案；再点或者点别处就收回去。
+/// 首页左上角的按钮：点一下，四个入口从它那里一个个落下来，在它下面排成一列，只有图案；再点或者点别处就收回去。
 struct EntryMenu: View {
-    enum Choice: CaseIterable { case records, collection, book }
+    enum Choice: CaseIterable { case records, collection, book, sound }
 
     @Binding var isOpen: Bool
     /// 有得到了还没看过的印章：收着时红点挂在按钮上，打开后挂在印谱上。
@@ -51,10 +51,10 @@ struct EntryMenu: View {
             let t = Double(i) / 8
             return .init(color: Color.dusk.opacity(0.85 * (1 - t * t * (3 - 2 * t))), location: 0.2 + 0.8 * t)
         })
-        .frame(width: 230, height: 420)
+        .frame(width: 230, height: 510)
         .opacity(isOpen ? 1 : 0)
         .frame(width: 0, height: 0)
-        .offset(y: Self.pitch * 1.5)
+        .offset(y: Self.pitch * 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -66,7 +66,7 @@ struct EntryMenu: View {
                 .topButton()
         }
         .overlay(alignment: .topTrailing) { if hasNewChop { dot.opacity(isOpen ? 0 : 1) } }
-        .accessibilityLabel(isOpen ? "收起" : "记录和收藏")
+        .accessibilityLabel(isOpen ? "收起" : "菜单")
         .accessibilityValue(hasNewChop && !isOpen ? "有新印章" : "")
     }
 
@@ -81,6 +81,7 @@ struct EntryMenu: View {
                 case .records: Image(systemName: "calendar")
                 case .collection: DrawnIcon(kind: .cabinet)
                 case .book: DrawnIcon(kind: .chop)
+                case .sound: Image(systemName: "slider.horizontal.3")
                 }
             }
             .topButton()
@@ -88,8 +89,17 @@ struct EntryMenu: View {
         .overlay(alignment: .topTrailing) { if isNew { dot } }
         .allowsHitTesting(isOpen)
         .accessibilityHidden(!isOpen)
-        .accessibilityLabel(choice == .records ? "专注记录" : choice == .collection ? "收藏柜" : "印谱")
+        .accessibilityLabel(name(of: choice))
         .accessibilityValue(isNew ? "有新印章" : "")
+    }
+
+    private func name(of choice: Choice) -> String {
+        switch choice {
+        case .records: "专注记录"
+        case .collection: "收藏柜"
+        case .book: "印谱"
+        case .sound: "声音设置"
+        }
     }
 
     /// 正好压在右上角的边上。

@@ -116,4 +116,4 @@ The source is available to read and run, but this is **not** open source softwar
 
 This is a summary. Apart from the additional permission, the terms in [LICENSE.md](LICENSE.md) govern. For any other use, please contact the author first.
 
-Two source recordings from Freesound are CC0 and are not covered by these restrictions. See [sound sources](Tools/SoundSources/SOURCES.md).
+The source recordings from Freesound are CC0 and are not covered by these restrictions. See [sound sources](Tools/SoundSources/SOURCES.md).
