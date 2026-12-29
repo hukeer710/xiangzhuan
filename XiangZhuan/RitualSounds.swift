@@ -10,11 +10,14 @@ nonisolated final class RitualSounds: @unchecked Sendable {
     private var volumes: [Ritual.Step: Float] = [:]
     /// 轮流用，连着敲时上一下的余音不会被掐断。
     private var nextHit = 0
+    private var volume: Float = 1
+    private var sampleNumber = 0
 
     /// 打香篆开始时先把声音读好，手碰到灰的那一刻就有声音。
     /// - Parameter opens: 顺便把音频打开。声音关着时不用。
     func prepare(opens: Bool) {
         SoundBank.queue.async { [self] in
+            sampleNumber += 1
             if opens { start() } else if player == nil { player = Player() }
         }
     }
@@ -43,17 +46,40 @@ nonisolated final class RitualSounds: @unchecked Sendable {
 
     /// 敲一下模具。
     func knock() {
+        SoundBank.queue.async { [self] in hit() }
+    }
+
+    /// 调音量，0...1。
+    func setVolume(_ level: Double) {
         SoundBank.queue.async { [self] in
-            guard start(), let player, let tap = player.tap else { return }
-            let node = player.hits[nextHit]
-            nextHit = (nextHit + 1) % player.hits.count
-            node.scheduleBuffer(tap, at: nil, options: .interrupts)
-            node.play()
+            volume = SoundBank.gain(level)
+            player?.engine.mainMixerNode.outputVolume = volume
         }
+    }
+
+    /// 没在打香篆时试听：敲一下，响完就关。这时开始打香篆的话，就不关了。
+    func sample() {
+        SoundBank.queue.async { [self] in
+            sampleNumber += 1
+            let number = sampleNumber
+            hit()
+            SoundBank.queue.asyncAfter(deadline: .now() + 1.5) { [self] in
+                if number == sampleNumber { stop() }
+            }
+        }
+    }
+
+    private func hit() {
+        guard start(), let player, let tap = player.tap else { return }
+        let node = player.hits[nextHit]
+        nextHit = (nextHit + 1) % player.hits.count
+        node.scheduleBuffer(tap, at: nil, options: .interrupts)
+        node.play()
     }
 
     func stop() {
         SoundBank.queue.async { [self] in
+            SoundBank.isRitualPlaying = false
             guard let player else { return }
             for (key, loop) in player.loops { volumes[key] = 0; loop.node.volume = 0 }
             if player.engine.isRunning { player.engine.pause() }
@@ -69,8 +95,10 @@ nonisolated final class RitualSounds: @unchecked Sendable {
             // 不打断别的 App 的音乐；静音键打开时不出声。
             try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
             try AVAudioSession.sharedInstance().setActive(true)
+            player.engine.mainMixerNode.outputVolume = volume
             try player.engine.start()
             player.loops.values.forEach { $0.restart() }
+            SoundBank.isRitualPlaying = true
             return true
         } catch {
             // 没有声音也不影响打香篆。

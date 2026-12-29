@@ -7,11 +7,12 @@ struct ContentView: View {
     @Environment(FocusModel.self) private var focus
     @AppStorage("didShowPasscodeHint") private var didShowPasscodeHint = false
     @State private var showPasscodeHint = false
-    /// 左上角的三个入口打开了。
+    /// 左上角的几个入口打开了。
     @State private var isMenuOpen = false
     @State private var showRecords = false
     @State private var showCollection = false
     @State private var showBook = false
+    @State private var showSound = false
     /// 得到了还没看过的印章：有的话，印谱的按钮上亮一个红点。
     @Query(filter: #Predicate<ChopRecord> { !$0.isSeen }) private var unseenChops: [ChopRecord]
     @State private var awards: ChopAwards?
@@ -74,8 +75,11 @@ struct ContentView: View {
         .sheet(isPresented: $showRecords) { RecordsView() }
         .fullScreenCover(isPresented: $showCollection) { CollectionView() }
         .sheet(isPresented: $showBook) { ChopBookView() }
+        .sheet(isPresented: $showSound) { SoundSettingsView() }
         // 有的印章跟着日子走，回到 App 时重算一次，红点才不会晚。
-        .onChange(of: scenePhase) { _, phase in if phase == .active { focus.reviewChops() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { focus.reviewChops() } else { focus.stopTryingSound() }
+        }
         // 开着 App 过了零点，节日可能刚开始或刚结束。
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in focus.reviewChops() }
         .fullScreenCover(item: $awards) { awards in
@@ -88,7 +92,7 @@ struct ContentView: View {
         .task(id: scenePhase == .active && !isMenuOpen ? focus.newChops : []) {
             guard !focus.newChops.isEmpty, scenePhase == .active else { return }
             try? await Task.sleep(for: .seconds(1.8))
-            guard !Task.isCancelled, !isMenuOpen, !showRecords, !showCollection, !showBook else { return }
+            guard !Task.isCancelled, !isMenuOpen, !showRecords, !showCollection, !showBook, !showSound else { return }
             awards = ChopAwards(focus.newChops)
         }
         .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
@@ -206,18 +210,10 @@ struct ContentView: View {
     }
 
     private var soundToggle: some View {
-        @Bindable var focus = focus
-        return Button { focus.isSoundOn.toggle() } label: {
-            Image(systemName: focus.isSoundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                .contentTransition(.symbolEffect(.replace))
-                .topButton()
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .accessibilityRepresentation { Toggle("声音", isOn: $focus.isSoundOn) }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarEnd = $0 }
+        SoundButton { showSound = true }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarEnd = $0 }
     }
 
     /// 这一炉为了什么，在开始前选。可以不选；默认还是上次那个。烧着的时候不显示，锁屏上也没有，免得别人看到。
@@ -256,6 +252,7 @@ struct ContentView: View {
             // 先算好再打开，新得到的才会一起展示。
             focus.reviewChops()
             showBook = true
+        case .sound: showSound = true
         }
     }
 

@@ -83,15 +83,55 @@ def loud(x, db):
     return np.tanh(x / top) * top
 
 
+def heard(x):
+    """耳朵听着有多响（A 计权）。低音多的和高音多的，这样比才公平。"""
+    f = np.maximum(np.fft.rfftfreq(len(x), 1 / RATE), 1)
+    gain = 12194 ** 2 * f ** 4 / ((f ** 2 + 20.6 ** 2) * np.sqrt((f ** 2 + 107.7 ** 2) * (f ** 2 + 737.9 ** 2)) * (f ** 2 + 12194 ** 2)) * 1.26
+    y = np.fft.irfft(np.fft.rfft(x, axis=0) * gain[:, None], len(x), axis=0)
+    return 20 * np.log10(np.sqrt((y ** 2).mean()) + 1e-12)
+
+
+def background(x, db=-32):
+    """背景声都定成一样响，换来换去不用再调音量。"""
+    for _ in range(3):
+        x = x * 10 ** ((db - heard(x)) / 20)
+        top = np.sqrt((x ** 2).mean()) * 8
+        x = np.tanh(x / top) * top
+    return x
+
+
+def sugar():
+    """倒砂糖的录音里连续在倒的三段。"""
+    return np.concatenate([read("98794", a, b) for a, b in ((7, 9), (11.6, 18.6), (26, 32))])
+
+
+def noise(seconds):
+    """白噪音：低的多、高的少，听着柔和。用傅里叶变换造出来的，本来就首尾相接。"""
+    rng = np.random.default_rng(3)
+    n = int(seconds * RATE)
+    f = np.maximum(np.fft.rfftfreq(n, 1 / RATE), 20)
+    gain = f ** -0.75 / np.sqrt(1 + (f / 7000) ** 2) / np.sqrt(1 + (60 / f) ** 4)
+    x = np.stack([np.fft.irfft((rng.normal(size=len(f)) + 1j * rng.normal(size=len(f))) * gain, n) for _ in "LR"], 1)
+    return x * 0.8 + x[:, ::-1] * 0.2
+
+
 APP = {
     "burn": lambda: loop(read("burn-bed"), 2),
-    "stir": lambda: loop(loud(even(tone(read("627070", 48, 61), 120, 2600)), -28)),
+    "stir": lambda: loop(loud(even(tone(slow(read("624009", 4.4, 13.9), 0.72), 120, 3400), 0.5), -28)),
     "press": lambda: loop(loud(even(tone(slow(read("627070", 11.5, 18.3), 0.6), 80, 1500)), -26)),
     "feather": lambda: loop(loud(even(tone(read("627070", 27, 32.5), 700, 4200)), -35)),
-    "pour": lambda: loop(loud(even(tone(steady(read("627070", 50, 61), 31), 900, 5000)), -37)),
-    "scrape": lambda: loop(loud(even(tone(read("349458", 0.1, 2.8), 200, 7000)), -29)),
+    "pour": lambda: loop(loud(even(tone(steady(sugar(), 31), 700, 4200)), -37)),
+    "scrape": lambda: loop(loud(even(tone(read("576088"), 300, 6500), 0.8, 0.8), -29)),
     "knock": lambda: read("knock"),
+    # 香燃烧时的背景声，可以换。
+    "rain": lambda: background(loop(tone(read("678435", 1, 74), 120, 8000), 3)),
+    "stream": lambda: background(loop(tone(read("197023", 1, 74), 100, 8000), 3)),
+    "bamboo": lambda: background(loop(even(tone(read("843520", 1, 119), 140, 10000), 0.55, 5), 4)),
+    "crickets": lambda: background(loop(tone(read("333221", 1, 74), 260, 11000), 3)),
+    "noise": lambda: background(noise(60)),
 }
+
+
 def save(name, x, folder):
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "a.wav"

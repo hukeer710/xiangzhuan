@@ -31,11 +31,35 @@ final class FocusModel {
     @ObservationIgnored private let haptics = Haptics()
     @ObservationIgnored private let ambience = BurnAmbience()
 
-    /// 燃烧白噪音开关，记在本机。
+    /// 声音开关，管打香篆的声音和背景声，记在本机。
     var isSoundOn: Bool = UserDefaults.standard.object(forKey: "soundOn") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(isSoundOn, forKey: "soundOn")
             syncSound()
+        }
+    }
+    /// 香燃烧时放哪种背景声，记在本机。烧着的时候也能换。
+    var background: BackgroundSound = UserDefaults.standard.string(forKey: "backgroundSound").flatMap(BackgroundSound.init) ?? .burn {
+        didSet {
+            UserDefaults.standard.set(background.rawValue, forKey: "backgroundSound")
+            ambience.choose(background)
+            // 选了一种，就是想听。
+            if background != .none, !isSoundOn { isSoundOn = true }
+            syncSound()
+            tryBackground()
+        }
+    }
+    /// 两种音量，0...1，记在本机。
+    var backgroundVolume: Double = UserDefaults.standard.object(forKey: "backgroundVolume") as? Double ?? 1 {
+        didSet {
+            UserDefaults.standard.set(backgroundVolume, forKey: "backgroundVolume")
+            ambience.setVolume(backgroundVolume)
+        }
+    }
+    var ritualVolume: Double = UserDefaults.standard.object(forKey: "ritualVolume") as? Double ?? 1 {
+        didSet {
+            UserDefaults.standard.set(ritualVolume, forKey: "ritualVolume")
+            sounds.setVolume(ritualVolume)
         }
     }
     @ObservationIgnored private let sounds = RitualSounds()
@@ -253,6 +277,9 @@ final class FocusModel {
         // App 被系统杀掉后重新启动：先只看该烧完还是该灭。
         // 是不是"回来了"等 `didBecomeActive` 再说：系统也可能只在后台启动它，那时人并没有回来。
         session.tick(at: .now)
+        ambience.choose(background)
+        ambience.setVolume(backgroundVolume)
+        sounds.setVolume(ritualVolume)
         ambience.onHeadphonesLost = { [weak self] in self?.isSoundOn = false }
         syncEffects(from: nil)
         table.use(SceneLook(loadout).tools)
@@ -509,15 +536,30 @@ final class FocusModel {
 
     // MARK: - 副作用
 
-    /// 只有香在烧、而且开着声音时才播放白噪音。锁屏时照样响；切走就静下来。
+    /// 只有香在烧、而且开着声音时才播放背景声。锁屏时照样响；切走就静下来。
     private func syncSound() {
-        guard isSoundOn else { return ambience.stop() }
+        guard isSoundOn, background != .none else { return ambience.stop() }
         switch session.phase {
         case .burning: ambience.start()
         case .away: ambience.hush()
         default: ambience.stop()
         }
     }
+
+    /// 香烧着时本来就在响，打香篆时手上正有声音，都不用试听。
+    private var canTrySound: Bool {
+        switch phase {
+        case .idle, .completed, .extinguished: isSoundOn
+        case .ritual, .burning, .away: false
+        }
+    }
+
+    func tryBackground() { if canTrySound, background != .none { ambience.tryOut() } }
+
+    func tryRitualSound() { if canTrySound { sounds.sample() } }
+
+    /// 离开 App 或关掉声音设置了，还在试听的话就停。
+    func stopTryingSound() { ambience.stopTrying() }
 
     /// 锁屏后因为在放声音，App 一直醒着，要自己到点收尾，不然声音不会停。
     /// 晚两秒：先让系统把"烧完了"的通知发出去，收尾时会撤掉还没发的通知。
