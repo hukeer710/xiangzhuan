@@ -13,13 +13,39 @@ struct RecordsView: View {
     @Environment(FocusModel.self) private var focus
     /// 只看这个标签的；空字符串是没加标签的，nil 是全部。
     @State private var tagFilter: String?
+    @State private var isReviewing = false
 
     var body: some View {
+        NavigationStack {
+            Group {
+                if isReviewing { ReviewView(records: shown, showsTags: tagFilter == nil) } else { list }
+            }
+            .navigationDestination(for: FocusRecord.self) { RecordDetailView(record: $0) }
+            .navigationTitle(isReviewing ? "统计" : "专注记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !usedTags.isEmpty { ToolbarItem(placement: .topBarLeading) { filterMenu } }
+                ToolbarItem(placement: .principal) {
+                    Picker("显示内容", selection: $isReviewing) {
+                        Text("记录").tag(false)
+                        Text("统计").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 150)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var list: some View {
         let records = shown
         let results = records.map(\.result)
         let groups = FocusStats.groupedByDay(records) { $0.result }
         let stats = FocusStats(results: results, now: .now)
-        NavigationStack {
+        return Group {
             List {
                 Section {
                     // 字调得很大时一行放不下三个数字，竖着排。
@@ -35,9 +61,9 @@ struct RecordsView: View {
 
                 if results.isEmpty {
                     ContentUnavailableView(
-                        "还没有记录",
+                        "暂无记录",
                         systemImage: "flame",
-                        description: Text(tagFilter == nil ? "烧完一炉香，这里就会记下来。" : "这个标签下还没有香。")
+                        description: Text(tagFilter == nil ? "烧完一炉香后，记录会显示在这里。" : "该标签下暂无记录。")
                     )
                     .listRowBackground(Color.clear)
                 } else {
@@ -51,7 +77,7 @@ struct RecordsView: View {
                         if let group = groups.first(where: { $0.day == selectedDay }) {
                             rows(group.records)
                         } else {
-                            Text("这天没有记录").textLevel(.note)
+                            Text("当天没有记录").textLevel(.note)
                         }
                     } header: {
                         HStack {
@@ -87,15 +113,6 @@ struct RecordsView: View {
             .environment(\.defaultMinListHeaderHeight, 0)
             .contentMargins(.horizontal, Gap.block, for: .scrollContent)
             .contentMargins(.top, 0, for: .scrollContent)
-            .navigationDestination(for: FocusRecord.self) { RecordDetailView(record: $0) }
-            .navigationTitle("专注记录")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !usedTags.isEmpty { ToolbarItem(placement: .topBarLeading) { filterMenu } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
         }
     }
 
@@ -114,12 +131,12 @@ struct RecordsView: View {
     }
 
     private var filterMenu: some View {
-        let name = tagFilter.map { focus.tags.tag($0)?.name ?? "没加标签" }
+        let name = tagFilter.map { focus.tags.tag($0)?.name ?? "无标签" }
         return Menu {
-            Picker("只看", selection: $tagFilter) {
+            Picker("标签", selection: $tagFilter) {
                 Text("全部").tag(String?.none)
                 ForEach(usedTags) { Text($0.name).tag(String?.some($0.id)) }
-                Text("没加标签").tag(String?.some(""))
+                Text("无标签").tag(String?.some(""))
             }
             .pickerStyle(.inline)
             .labelsHidden()
@@ -160,7 +177,7 @@ struct RecordsView: View {
     }
 }
 
-private struct StatCell: View {
+struct StatCell: View {
     var value: String
     var unit: String
     var label: String
@@ -202,7 +219,7 @@ private struct RecordRow: View {
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             // 灭了的整行是灰的，写着"12 / 25 分钟"，不用再说一遍。
             Quantity(RecordText.burned(result), isMuted: !completed)
-                .accessibilityLabel("\(RecordText.spokenBurned(result))，\(completed ? "烧完了" : "香灭了")")
+                .accessibilityLabel("\(RecordText.spokenBurned(result))，\(completed ? "已烧完" : "已熄灭")")
         }
         .accessibilityElement(children: .combine)
     }
@@ -234,7 +251,7 @@ struct OutcomeLabel: View {
         HStack(spacing: Gap.tight) {
             Image(systemName: completed ? "flame.fill" : "smoke")
                 .accessibilityHidden(true)
-            Text(completed ? "烧完了" : "香灭了")
+            Text(completed ? "已烧完" : "已熄灭")
         }
         .foregroundStyle(completed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
     }
@@ -259,7 +276,7 @@ enum RecordText {
     /// "12 / 25 分钟"读出来听不懂，换成整句。
     static func spokenBurned(_ result: FocusResult) -> String {
         guard result.outcome == .extinguished else { return burned(result) }
-        return "烧了 \(minutes(result.burnedDuration))，原定 \(minutes(result.plannedDuration))"
+        return "燃烧 \(minutes(result.burnedDuration))，计划 \(minutes(result.plannedDuration))"
     }
 
     /// 单独一炉：模具上标的就是分钟，所以再长也写分钟。不到一分钟的写秒。
@@ -269,7 +286,8 @@ enum RecordText {
     }
 
     /// 几炉加起来：满一小时写"2 小时 30 分钟"。
-    static func duration(_ seconds: TimeInterval) -> String {
+    static func duration(_ seconds: TimeInterval, zero: String? = nil) -> String {
+        if let zero, seconds <= 0 { return zero }
         let m = FocusStats.wholeMinutes(seconds)
         guard m >= 60 else { return minutes(seconds) }
         return m % 60 == 0 ? "\(m / 60) 小时" : "\(m / 60) 小时 \(m % 60) 分钟"
