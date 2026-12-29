@@ -194,8 +194,10 @@ final class IncenseScene: RenderedStage {
         await mold
         if let trial = assets.trial {
             async let kit: Void = trial.kit.prepareDesk(wanted.look.tools)
+            async let powder: Void = trial.prepare(wanted.look.powder)
             await trial.prepare(wanted.look.censer)
             await kit
+            await powder
         }
         guard self.assets == nil else { return }
         self.assets = assets
@@ -281,6 +283,24 @@ final class IncenseScene: RenderedStage {
         return false
     }
     private var preparingTools: ToolSet?
+
+    /// 彩香要先画好贴图。
+    private func isPowderReady(_ powder: PowderStyle) -> Bool {
+        guard let trial = assets?.trial, !trial.isReady(powder), !missingPaints.contains(powder) else { return true }
+        if !isPainting {
+            isPainting = true
+            Task {
+                await trial.prepare(powder)
+                isPainting = false
+                if !trial.isReady(powder) { missingPaints.insert(powder) }
+                wake()
+            }
+        }
+        return false
+    }
+    private var isPainting = false
+    /// 没画成（少了贴图），就用一种颜色的粉，别卡在这里。
+    private var missingPaints: Set<PowderStyle> = []
 
     private func isMoldReady(_ mold: SealPattern) -> Bool {
         if MoldModel.isReady(mold) { return true }
@@ -371,10 +391,8 @@ final class IncenseScene: RenderedStage {
         }
         if let powder = table.powder {
             if spilled == nil, let look {
-                let t = look.powder.tint
-                let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
                 let outline = powder.outline
-                let mesh = FieldMesh(grid: powder.grid, radius: powder.grid.half, material: assets.trial.map { BlenderTrial.tinted($0.powder, tint, tile: 4.3) } ?? assets.dust("powder", tint: tint, tile: [4.3, 4.3])) {
+                let mesh = FieldMesh(grid: powder.grid, radius: powder.grid.half, material: assets.trial?.field(look.powder, radius: powder.grid.half) ?? assets.dust("powder", tint: look.powder.tint.uiColor, tile: [4.3, 4.3])) {
                     outline.distance($0) < -0.002
                 }
                 spilled = mesh
@@ -526,13 +544,11 @@ final class IncenseScene: RenderedStage {
         builtHaste = state.haste
         powder?.entity.removeFromParent()
         burnt?.entity.removeFromParent()
-        let t = style.tint
-        let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
-
-        let trial = assets.trial
+        let tint = style.tint.uiColor, trial = assets.trial
         let raw = IncenseStrip(path: path, shape: powderShape, step: ridgeStep,
-                               material: trial.map { BlenderTrial.tinted($0.powder, tint) } ?? assets.dust("powder", tint: tint),
-                               skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(tint)] } ?? [])
+                               material: trial?.ridge(style) ?? assets.dust("powder", tint: tint),
+                               skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(tint, opacity: style.isPainted ? 0.5 : 1)] } ?? [],
+                               spread: trial?[style] != nil ? FestivePaint.half : nil)
         let ash = IncenseStrip(path: path, shape: burntShape, step: ridgeStep,
                                material: trial?.burnt ?? assets.dust("burnt"),
                                skirts: trial.map { [$0.shadeSkirt(), $0.dustSkirt(UIColor(red: 0.78, green: 0.74, blue: 0.69, alpha: 1), opacity: 0.35)] } ?? [])
@@ -580,7 +596,9 @@ final class IncenseScene: RenderedStage {
         let length = path.length
         let start = p - Size.zone * Size.zoneFront / length
         let end = p + Size.zone * (1 - Size.zoneFront) / length
-        let lo = max(start, 0), hi = min(end, 1)
+        let lo = max(start, 0)
+        // 彩香每一处颜色不同，火线的贴图接不上：只留到焦痕为止，前面直接是没烧到的粉。
+        let hi = min(look.powder.isPainted ? simd_mix(start, end, 0.875) : end, 1)
         burnt.show([0...lo], under: [0...p], overlaps: true)
         powder.show([hi...1], under: [p...1], overlaps: true)
 
@@ -640,7 +658,7 @@ final class IncenseScene: RenderedStage {
     func step(_ dt: Float) {
         guard let assets else { return }
         // 新篆模还在后台算的时候，先照原来的样子画。
-        if wanted != state, isMoldReady(wanted.look.mold), isCenserReady(wanted.look.censer), isKitReady(wanted.look.tools) {
+        if wanted != state, isMoldReady(wanted.look.mold), isCenserReady(wanted.look.censer), isKitReady(wanted.look.tools), isPowderReady(wanted.look.powder) {
             state = wanted
             refresh(animated: true)
         }

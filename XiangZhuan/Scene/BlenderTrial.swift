@@ -46,6 +46,13 @@ final class BlenderTrial {
     let ash: PhysicallyBasedMaterial
     /// 香粉、烧过的灰、松灰。
     let powder: PhysicallyBasedMaterial, burnt: PhysicallyBasedMaterial, loose: PhysicallyBasedMaterial
+    /// 节日篆模的彩香，用到时才画。
+    private var painted: [PowderStyle: Painted] = [:]
+    private var painting: [PowderStyle: Task<Painted?, Never>] = [:]
+    /// 彩香的颗粒起伏，几种共用一张。
+    private var paintedNormal: MaterialParameters.Texture?
+    /// `spread` 是撒好的，贴图是俯视的一整张；`mixed` 是粉盒里、匙子上，还混在一起的。
+    @MainActor struct Painted { var spread, mixed: PhysicallyBasedMaterial }
     /// 粉脊脚下的细粉、贴地的暗影，见 `IncenseStrip`。
     private let skirtDust: MaterialParameters.Texture?, skirtShade: MaterialParameters.Texture?
     /// 灯压暗了的：直射的光由场景里那盏灯负责，环境里再算一遍，影子就淡了。
@@ -80,6 +87,53 @@ final class BlenderTrial {
         wood = await Self.texture("desk_fine_color", .color, repeats: true)
         skirtDust = await Self.texture("skirt_dust", .color, "png")
         skirtShade = await Self.texture("skirt_shade", .color, "png")
+    }
+
+    // MARK: 香粉
+
+    func isReady(_ powder: PowderStyle) -> Bool { !powder.isPainted || painted[powder] != nil }
+
+    /// 画好了的彩香；普通香粉、还没画好的返回 nil。
+    subscript(style: PowderStyle) -> Painted? { painted[style] }
+
+    func prepare(_ powder: PowderStyle) async {
+        guard let paint = powder.paint, painted[powder] == nil else { return }
+        let task = painting[powder] ?? Task { await draw(paint) }
+        painting[powder] = task
+        painted[powder] = await task.value
+        painting[powder] = nil
+    }
+
+    private func draw(_ paint: FestivePaint) async -> Painted? {
+        let needsNormal = paintedNormal == nil
+        let images = await Task.detached { (paint.colorImage(), paint.mixedImage(), needsNormal ? FestivePaint.normalImage() : nil) }.value
+        func texture(_ image: CGImage?, _ semantic: TextureResource.Semantic) async -> MaterialParameters.Texture? {
+            guard let image, let resource = try? await TextureResource(image: image, options: .init(semantic: semantic)) else { return nil }
+            let d = MTLSamplerDescriptor()
+            (d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy) = (.linear, .linear, .linear, 8)
+            return .init(resource, sampler: .init(d))
+        }
+        guard let color = await texture(images.0, .color), let blend = await texture(images.1, .color) else { return nil }
+        if let normal = await texture(images.2, .normal) { paintedNormal = normal }
+        var spread = powder, mixed = powder
+        spread.baseColor = .init(tint: .white, texture: color)
+        spread.normal = .init(texture: paintedNormal)
+        spread.ambientOcclusion = .init(texture: nil)
+        mixed.baseColor = .init(tint: .white, texture: blend)
+        return Painted(spread: spread, mixed: mixed)
+    }
+
+    /// 粉脊、粉堆的材质。彩香的贴图按俯视铺，见 `IncenseStrip` 的 `spread`。
+    func ridge(_ style: PowderStyle) -> PhysicallyBasedMaterial {
+        painted[style]?.spread ?? Self.tinted(powder, style.tint.uiColor)
+    }
+
+    /// 模具里那一层粉：贴图坐标是俯视的，直径 `2 * radius` 铺一格。
+    func field(_ style: PowderStyle, radius: Float) -> PhysicallyBasedMaterial {
+        guard var m = painted[style]?.spread else { return Self.tinted(powder, style.tint.uiColor, tile: 4.3) }
+        let scale = radius / FestivePaint.half
+        m.textureCoordinateTransform = .init(offset: SIMD2(repeating: 0.5 - 0.5 * scale), scale: SIMD2(repeating: scale))
+        return m
     }
 
     // MARK: 每只炉子的图

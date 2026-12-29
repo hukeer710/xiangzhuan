@@ -122,6 +122,9 @@ final class ItemStage: RenderedStage {
         onChange()
     }
 
+    /// 彩香的贴图试着画过了；没画成也照样摆上来。
+    private var triedPaints: Set<PowderStyle> = []
+
     private func place(_ item: CollectionItem, _ loadout: Loadout) {
         guard let assets else { return }
         // 篆模先在后台算好再摆上来，期间留着上一件。
@@ -135,10 +138,12 @@ final class ItemStage: RenderedStage {
         if let trial = assets.trial, item.category == .censer || item.category == .incense {
             var worn = loadout
             worn.equip(item)
-            let style = SceneLook(worn).censer
-            if !trial.isReady(style) {
+            let look = SceneLook(worn)
+            if !trial.isReady(look.censer) || !trial.isReady(look.powder) && !triedPaints.contains(look.powder) {
                 Task {
-                    await trial.prepare(style)
+                    await trial.prepare(look.censer)
+                    await trial.prepare(look.powder)
+                    triedPaints.insert(look.powder)
                     if let shown, shown.item == item { place(item, shown.loadout) }
                 }
                 return
@@ -176,12 +181,12 @@ final class ItemStage: RenderedStage {
         case .incense:
             model.addChild(CenserModels.make(look.censer, assets: assets))
             model.addChild(ash(assets))
-            let t = look.powder.tint
-            let tint = UIColor(red: CGFloat(t.r), green: CGFloat(t.g), blue: CGFloat(t.b), alpha: 1)
+            let tint = look.powder.tint.uiColor
             if let trial = assets.trial {
                 let shape = RidgeMesh.Shape(width: look.mold.strokeWidth, height: 0.0025, roughness: 1, crumbs: 0.34, seed: 1, isFine: true)
-                model.addChild(IncenseStrip(path: look.mold.path, shape: shape, step: 0.0004, material: BlenderTrial.tinted(trial.powder, tint),
-                                            skirts: [trial.shadeSkirt(), trial.dustSkirt(tint)]).entity)
+                model.addChild(IncenseStrip(path: look.mold.path, shape: shape, step: 0.0004, material: trial.ridge(look.powder),
+                                            skirts: [trial.shadeSkirt(), trial.dustSkirt(tint, opacity: look.powder.isPainted ? 0.5 : 1)],
+                                            spread: trial[look.powder] != nil ? FestivePaint.half : nil).entity)
                 break
             }
             let shape = RidgeMesh.Shape(width: look.mold.strokeWidth, height: 0.0029, roughness: 1, crumbs: 0.34, seed: 1)

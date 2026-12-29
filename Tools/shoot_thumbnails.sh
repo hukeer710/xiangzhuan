@@ -22,6 +22,9 @@ shoot() {
 
 for c in bo qiaoer li ru youer gilt jun; do shoot "censer.$c" "rough"; done
 for p in cypress sandal agar amber jiangzhen; do shoot "incense.$p" "ready mold.ruyi"; done
+# 彩香各配一块节日篆模。
+shoot "incense.fireworks" "ready mold.yanhua"
+shoot "incense.lamb" "ready mold.yang"
 for t in ebony brass luodian marble enamel lotus; do shoot "turntable.$t" "rough show=turntable"; done
 for t in plain bamboo ebony twist chain jade; do shoot "chopsticks.$t" "ready show=chopsticks"; done
 for t in round fan begonia lotus celadon ginkgo; do shoot "tamper.$t" "ready show=tamper"; done
@@ -36,9 +39,10 @@ from PIL import Image
 tmp, out = sys.argv[1:]
 # 每一类：中心 x、中心 y、边长，都按屏幕宽度的比例算。
 crops = dict(censer=(0.5, 0.89, 0.98), incense=(0.5, 0.835, 0.34), turntable=(0.5, 1.03, 0.96))
+alone = {"incense.fireworks": (0.507, 0.88, 0.46), "incense.lamb": (0.503, 0.88, 0.40)}
 failed = []
 for shot in Path(tmp).glob("*.png"):
-    cx, cy, size = crops.get(shot.name.split(".")[0], (0.5, 0.955, 0.70))
+    cx, cy, size = alone.get(shot.stem) or crops.get(shot.name.split(".")[0], (0.5, 0.955, 0.70))
     im = Image.open(shot).convert("RGB")
     w = im.width
     box = [int(v * w) for v in (cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2)]

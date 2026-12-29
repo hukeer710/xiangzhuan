@@ -10,10 +10,12 @@ struct IncenseStrip {
     private let skirt: RidgeMesh?
     private var layers: [PartialMesh] = []
 
-    /// - Parameter skirts: 脚下铺的几层，从下往上。空的就只有粉脊。
-    init(path: IncensePath, shape: RidgeMesh.Shape, step: Float, material: any Material, skirts: [any Material] = []) {
+    /// - Parameters:
+    ///   - skirts: 脚下铺的几层，从下往上。空的就只有粉脊。
+    ///   - spread: 贴图不顺着粉脊铺，按俯视铺一整张：从正中到边有多远（米）。
+    init(path: IncensePath, shape: RidgeMesh.Shape, step: Float, material: any Material, skirts: [any Material] = [], spread: Float? = nil) {
         ridge = RidgeMesh(path: path, shape: shape, step: step)
-        body = PartialMesh(ridge.surface, material: material)
+        body = PartialMesh(spread.map(ridge.spread) ?? ridge.surface, material: material)
         entity.addChild(body.entity)
         guard !skirts.isEmpty else { skirt = nil; return }
         let skirt = RidgeMesh(skirtAlong: path, reach: shape.width / 2 * 1.7, height: 0)

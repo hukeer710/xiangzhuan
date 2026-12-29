@@ -143,6 +143,74 @@ struct CollectionTests {
         #expect(Unlocks.hint(for: try item("mold.xinggui"), busy) == "得到「七日」印后解锁")
     }
 
+    @Test func 节日篆模只在节日里能用_烧完一炉就留下() throws {
+        let sheep = try item("mold.yang")
+        #expect(sheep.isSeasonal)
+        let outside = Practice(completed: 9999, handmade: 9999, minutes: 999_999)
+        #expect(!Unlocks.isUnlocked(sheep, outside))
+        #expect(Unlocks.hint(for: sheep, outside) == "春节期间开放，烧完一炉即可保留")
+
+        var during = outside
+        during.openFestivals = ["festival.spring"]
+        #expect(Unlocks.isUnlocked(sheep, during) && Unlocks.isOnLoan(sheep, during) && !Unlocks.isKept(sheep, during))
+        #expect(Unlocks.hint(for: sheep, during) == "春节限时，烧完一炉即可保留")
+        // 节日开始不算解锁，烧完一炉才算。
+        #expect(Unlocks.newlyUnlocked(from: outside, to: during).isEmpty)
+        var burned = during
+        burned.perMold["mold.yang"] = 1
+        #expect(Unlocks.newlyUnlocked(from: during, to: burned) == [sheep])
+        #expect(!Unlocks.isOnLoan(sheep, burned))
+
+        // 节日过了，留下来的还在，没留下来的换回默认款。
+        var after = burned
+        after.openFestivals = []
+        #expect(Unlocks.isUnlocked(sheep, after) && Unlocks.hint(for: sheep, after) == nil)
+        var loadout = Loadout()
+        loadout.equip(sheep)
+        #expect(loadout.validated(during)[.mold] == sheep)
+        #expect(loadout.validated(after)[.mold] == sheep)
+        #expect(loadout.validated(outside)[.mold].id == "mold.lian")
+        // 别的节日不开这一件。
+        during.openFestivals = ["festival.qixi"]
+        #expect(!Unlocks.isUnlocked(sheep, during))
+        // 元旦开的是烟花，不是小羊。
+        during.openFestivals = ["festival.newyear"]
+        let fireworks = try item("mold.yanhua")
+        #expect(Unlocks.isOnLoan(fireworks, during) && !Unlocks.isUnlocked(sheep, during))
+        #expect(Unlocks.hint(for: fireworks, during) == "元旦限时，烧完一炉即可保留")
+    }
+
+    @Test func 烟花篆自带彩香_换回别的篆模还是原来选的香粉() throws {
+        let colored = try item("incense.fireworks"), agar = try item("incense.agar"), fireworks = try item("mold.yanhua")
+        // 不单独收藏，不算进总数。
+        #expect(!Catalog.all.contains(colored) && !Catalog.items(in: .incense).contains(colored))
+        #expect(Catalog.ownIncense(of: fireworks) == colored)
+        #expect(Catalog.ownIncense(of: try item("mold.yang"))?.id == "incense.lamb")
+        #expect(Catalog.ownIncense(of: try item("mold.lian")) == nil)
+
+        var practice = Practice(minutes: 999_999)
+        practice.openFestivals = ["festival.newyear"]
+        var loadout = Loadout()
+        loadout.equip(agar)
+        loadout.equip(fireworks)
+        #expect(loadout.validated(practice)[.incense] == colored)
+        // 用着烟花篆时换不了香粉。
+        loadout.equip(try item("incense.sandal"))
+        #expect(loadout.validated(practice)[.incense] == colored)
+        loadout.equip(agar)
+        loadout.equip(try item("mold.lian"))
+        #expect(loadout.validated(practice)[.incense] == agar)
+        // 元旦过了，篆模收回去，香粉也跟着回来。
+        loadout.equip(fireworks)
+        practice.openFestivals = []
+        let after = loadout.validated(practice)
+        #expect(after[.mold].id == "mold.lian" && after[.incense] == agar)
+        // 存过彩香也带不到别的篆模上。
+        loadout.equip(colored)
+        loadout.equip(try item("mold.lian"))
+        #expect(loadout[.incense].id == "incense.cypress")
+    }
+
     @Test func 只给提示的印章_收藏柜里也不说破() throws {
         let hint = try #require(Unlocks.hint(for: try item("turntable.lotus"), Practice()))
         #expect(hint == "解开「青瓷里，莲花开了」后解锁")

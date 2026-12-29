@@ -50,6 +50,8 @@ The mold sets the time: larger seals burn longer, from 10 minutes to 3 hours. Th
 - **Censers and incense** by total time focused
 - **Four special pieces** by earning a certain seal
 
+Two more molds only appear at festivals: fireworks at New Year and a lamb at Spring Festival, each with its own colored incense. Finish one seal during the festival to keep the mold.
+
 <div align="center">
 <img src="Docs/collection.jpg" width="720" alt="All seal molds with their burn times, plus censers, incense, turntables and tools">
 </div>

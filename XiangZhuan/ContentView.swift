@@ -76,6 +76,8 @@ struct ContentView: View {
         .sheet(isPresented: $showBook) { ChopBookView() }
         // 有的印章跟着日子走，回到 App 时重算一次，红点才不会晚。
         .onChange(of: scenePhase) { _, phase in if phase == .active { focus.reviewChops() } }
+        // 开着 App 过了零点，节日可能刚开始或刚结束。
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in focus.reviewChops() }
         .fullScreenCover(item: $awards) { awards in
             ChopAwardView(awards: awards) {
                 focus.markChopsSeen()

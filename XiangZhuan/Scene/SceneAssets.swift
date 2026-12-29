@@ -175,7 +175,7 @@ final class SceneAssets {
     /// 火线经过的一小段。`lit` 为 false 时不发光（香灭了，只剩焦痕）。
     func emberZone(_ powder: PowderStyle, lit: Bool) -> PhysicallyBasedMaterial {
         var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(texture: texture("ember_\(powder.rawValue)\(trial == nil ? "" : "_fine")", clamp: true))
+        m.baseColor = .init(texture: texture("ember_\(powder.isPainted ? "amber" : powder.rawValue)\(trial == nil ? "" : "_fine")", clamp: true))
         m.roughness = 1.0
         m.metallic = 0.0
         m.specular = 0.15
