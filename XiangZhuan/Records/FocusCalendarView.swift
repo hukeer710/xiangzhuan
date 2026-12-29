@@ -51,16 +51,16 @@ struct FocusCalendarView: View {
     /// 月份和前后翻页。最早翻到第一条记录那个月，最晚到这个月。
     private func header(_ month: FocusMonth) -> some View {
         HStack {
-            pageButton("上个月", systemImage: "chevron.left", to: month.start.addingTimeInterval(-1))
+            pageButton("上一月", systemImage: "chevron.left", to: month.start.addingTimeInterval(-1))
                 .disabled(!results.contains { $0.endedAt < month.start })
             Spacer()
             Text(month.start.formatted(.dateTime.year().month(.wide)))
                 .textLevel(.title)
                 .multilineTextAlignment(.center)
-                .accessibilityValue(month.focusedDays > 0 ? "专注了 \(month.focusedDays) 天" : "这个月还没有烧完的香")
+                .accessibilityValue(month.focusedDays > 0 ? "专注 \(month.focusedDays) 天" : "本月暂无烧完的香")
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            pageButton("下个月", systemImage: "chevron.right", to: month.end)
+            pageButton("下一月", systemImage: "chevron.right", to: month.end)
                 .disabled(month.end > .now)
         }
     }

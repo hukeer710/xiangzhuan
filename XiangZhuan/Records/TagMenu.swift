@@ -12,7 +12,7 @@ struct TagMenu<Label: View>: View {
     var body: some View {
         Menu {
             Picker("标签", selection: $selection) {
-                Text("不加标签").tag("")
+                Text("无标签").tag("")
                 ForEach(choices) { Text($0.name).tag($0.id) }
             }
             .pickerStyle(.inline)
@@ -61,7 +61,7 @@ struct TagsView: View {
                             add()
                         }
                 } footer: {
-                    Text("左滑删除，按住右边的横线拖动排序。删掉的标签不能再选，以前的记录还会写着它。")
+                    Text("左滑可删除，拖动右侧横线可排序。标签删除后不可再选，已有记录仍会保留该标签。")
                 }
             }
             .contentMargins(.top, Gap.pair, for: .scrollContent)
@@ -98,7 +98,7 @@ private struct TagField: View {
                 .onAppear { name = tag.name }
                 .onChange(of: isFocused) { _, focused in if !focused { save() } }
                 .onDisappear(perform: save)
-                .accessibilityLabel("标签名字")
+                .accessibilityLabel("标签名称")
             // 按在名字上是改字，拖不动，所以留一块专门用来拖的。
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.tertiary)

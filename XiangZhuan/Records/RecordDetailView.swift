@@ -20,14 +20,14 @@ struct RecordDetailView: View {
             Section("时间") {
                 row("开始", Self.moment(result.startedAt))
                 row(result.outcome == .completed ? "烧完" : "熄灭", Self.moment(result.endedAt))
-                row("烧了", RecordText.minutes(result.burnedDuration))
+                row("燃烧时长", RecordText.minutes(result.burnedDuration))
                 if result.outcome == .extinguished {
-                    row("原定", RecordText.minutes(result.plannedDuration))
-                    row("还差", RecordText.minutes(Self.missing(result)))
+                    row("计划时长", RecordText.minutes(result.plannedDuration))
+                    row("剩余时长", RecordText.minutes(Self.missing(result)))
                 }
                 // 存篆模和存打法是同时开始的：没有篆模，也就不知道是怎么打的。
                 if record.item(.mold) != nil {
-                    row("打法", record.isHandmade ? "亲手打" : "快速打篆")
+                    row("打篆方式", record.isHandmade ? "手工打篆" : "快速打篆")
                 }
             }
             Section {
@@ -42,9 +42,9 @@ struct RecordDetailView: View {
                     .accessibilityElement(children: .combine)
                 }
             } header: {
-                if !used.isEmpty { Text("用的东西") }
+                if !used.isEmpty { Text("所用器物") }
             } footer: {
-                if used.isEmpty { Text("这一炉记得早，当时还没有存香粉、香炉和工具。") }
+                if used.isEmpty { Text("这条记录较早，未保存香粉、香炉和工具。") }
             }
         }
         .contentMargins(.top, 4, for: .scrollContent)
@@ -58,13 +58,13 @@ struct RecordDetailView: View {
         return LabeledContent {
             TagMenu(selection: Binding { record.tagID } set: { focus.setTag($0, on: record) }) {
                 HStack(spacing: Gap.tight) {
-                    Text(name ?? "没有加")
+                    Text(name ?? "无标签")
                     Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                 }
                 .foregroundStyle(name == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
             }
             .accessibilityLabel("标签")
-            .accessibilityValue(name ?? "没有加")
+            .accessibilityValue(name ?? "无标签")
         } label: {
             Text("标签").foregroundStyle(.secondary)
         }
