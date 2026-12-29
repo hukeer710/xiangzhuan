@@ -23,6 +23,8 @@ struct IncenseSceneView: View {
     /// 屏幕上下两头被文字和按钮占了多高，这些地方的触摸不归场景。
     var controls = EdgeInsets()
     var onTouch: ((RitualTouch) -> Void)?
+    /// 上面盖着新手引导的话，触摸都归它。
+    var isCovered = false
     /// 贴图和模型加载要一小会儿，画出来了叫一声。
     var onReady: () -> Void = {}
 
@@ -33,7 +35,7 @@ struct IncenseSceneView: View {
     @State private var isRitualDrag = false
 
     /// 工具尖端比手指高多少（屏幕点数）。
-    private static let tipOffset: CGFloat = 44
+    static let tipOffset: CGFloat = 44
 
     var body: some View {
         SceneCanvas(scene: scene, state: state)
@@ -65,6 +67,7 @@ struct IncenseSceneView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .gesture(drag)
+                .allowsHitTesting(!isCovered)
                 .padding(.top, controls.top)
                 .padding(.bottom, controls.bottom)
         }

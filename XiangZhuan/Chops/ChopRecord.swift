@@ -67,13 +67,13 @@ extension RecordStore {
         let review = ChopBook.review(burns, earned: saved.map(\.earned), now: now)
         guard !review.fresh.isEmpty else { return review }
         for award in review.fresh { context.insert(ChopRecord(award)) }
-        try? context.save()
+        commit()
         return review
     }
 
     /// 展示过了。
     func markChopsSeen() {
         for record in (try? context.fetch(FetchDescriptor<ChopRecord>(predicate: #Predicate { !$0.isSeen }))) ?? [] { record.isSeen = true }
-        try? context.save()
+        commit()
     }
 }

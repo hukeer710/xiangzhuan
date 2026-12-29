@@ -82,11 +82,21 @@ final class FocusModel {
     /// 这次触摸从哪里开始归当前这一步管。一步做完后，要抬手再按下才算下一步的。
     @ObservationIgnored private var touchedStep: Ritual.Step?
     @ObservationIgnored private var isTouchSpent = false
-    @ObservationIgnored private var isTouching = false
+    @ObservationIgnored private var isTouching = false {
+        didSet { if isTouching != isHandOn { isHandOn = isTouching } }
+    }
+    /// 手正按在炉子上，新手引导的示范要让开。
+    private(set) var isHandOn = false
     @ObservationIgnored private var lastPull: (height: CGFloat, time: Date)?
     @ObservationIgnored private var pullSpeed: CGFloat = 0
 
     @ObservationIgnored private let records: RecordStore
+    var recordProblem: RecordHealth.Problem? {
+        get { records.health.problem }
+        set { records.health.problem = newValue }
+    }
+    /// 还一炉都没烧完过。
+    var isNewcomer: Bool { finished.completed == 0 }
 
     // MARK: 收藏
 
@@ -358,8 +368,11 @@ final class FocusModel {
         guard ritual.isReady else { return }
         sounds.stop()
         update { $0.ignite(at: .now) }
-        Task { await notifications.requestAuthorization() }
+        requestNotifications()
     }
+
+    /// 新手引导讲完离开会提醒就问；没有引导的，点燃时再问。以前问过的不会再弹。
+    func requestNotifications() { Task { await notifications.requestAuthorization() } }
 
     /// 离开期间不在这里判定：锁屏信号会晚到，要等 `startGraceWatch` 或回到 App 时再下结论。
     func tick(at now: Date) {
@@ -547,10 +560,13 @@ final class FocusModel {
     }
 
     /// 香烧着时本来就在响，打香篆时手上正有声音，都不用试听。
-    private var canTrySound: Bool {
+    private var canTrySound: Bool { isSoundOn && !isInSession }
+
+    /// 正在打香篆，或者香正烧着。
+    var isInSession: Bool {
         switch phase {
-        case .idle, .completed, .extinguished: isSoundOn
-        case .ritual, .burning, .away: false
+        case .idle, .completed, .extinguished: false
+        case .ritual, .burning, .away: true
         }
     }
 

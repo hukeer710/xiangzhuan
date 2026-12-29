@@ -2,4 +2,5 @@
 // To run on a device, create Signing.local.xcconfig in this folder (ignored by git) with one line:
 //   DEVELOPMENT_TEAM = YOUR_TEAM_ID
 // Don't pick a team under Signing & Capabilities in Xcode, or the ID is written back to project.pbxproj.
+#include "Version.xcconfig"
 #include? "Signing.local.xcconfig"

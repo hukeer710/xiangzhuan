@@ -1,6 +1,6 @@
 <div align="center">
 
-# XiangZhuan
+# Slow Ember · 思缕
 
 **A focus timer you build by hand, then burn.**
 
@@ -8,17 +8,17 @@ Press the ash, fill the mold, light the seal, and put your phone down until the 
 
 ![iOS 18+](https://img.shields.io/badge/iOS-18%2B-8a5a2b?style=flat-square) ![Swift 6](https://img.shields.io/badge/Swift-6-c8742c?style=flat-square) ![RealityKit](https://img.shields.io/badge/RealityKit-3D-3d2a1c?style=flat-square) [![License: PolyForm Strict](https://img.shields.io/badge/license-PolyForm%20Strict-5b7f73?style=flat-square)](LICENSE.md)
 
-<img src="Docs/hero.jpg" alt="Four incense seals burning in bronze, Ru ware, gilt and celadon censers">
+<img src="Docs/hero.jpg" alt="Four incense seals burning: a lotus in bronze, a plum blossom in Ru ware, the character for fortune in gilt bronze, and colored fireworks in a petal-shaped Jun ware censer">
 
 </div>
 
 ## About
 
-*Xiāngzhuàn* are incense seals: powdered incense pressed through a mold into one continuous line, which then burns from end to end. In Song dynasty China, they were also used to tell time.
+*Xiāngzhuàn* (香篆) are incense seals: powdered incense pressed through a mold into one continuous line, which then burns from end to end. In Song dynasty China, they were also used to tell time.
 
-This app turns that ritual into a focus timer. You prepare the seal yourself with touch, and the burning line is your countdown. Leave for another app and the incense goes out.
+Slow Ember turns that ritual into a focus timer. You prepare the seal yourself with touch, and the burning line is your countdown. Leave for another app and the incense goes out.
 
-> The app's interface is currently in Simplified Chinese only.
+> The app's interface is currently in Simplified Chinese only. The project and repository keep the original name, XiangZhuan.
 
 ## The ritual
 
@@ -28,7 +28,7 @@ Nine steps, each with its own gesture, sound and haptics. The ash and powder res
 <img src="Docs/ritual.jpg" width="720" alt="The nine steps: loosen the ash, press it flat, sweep the rim, set the mold, pour the powder, level it off, tap the mold, lift it away, light the incense">
 </div>
 
-Once you have burned three seals made by hand, you can skip ahead and just light the incense.
+The first time, a hand shows you the gesture for each step. Once you have burned three seals made by hand, you can skip ahead and just light the incense.
 
 ## How focus works
 
@@ -41,6 +41,21 @@ Once you have burned three seals made by hand, you can skip ahead and just light
 
 Locking only works this way if your iPhone has a passcode. Without one, iOS gives the app no way to tell locking from leaving.
 
+While it burns, you can listen to burning incense, rain in the woods, a stream, a bamboo grove, summer crickets or white noise, or turn the background sound off. Background and ritual sounds have separate volumes.
+
+## Records and stamps
+
+<div align="center">
+<img src="Docs/pages.jpg" width="720" alt="Three pages of the app: a newly earned jade stamp beside its red imprint, the stamp book, and a month of focus statistics">
+</div>
+
+- **Records:** a calendar of every seal you burned, with the mold, incense, censer and tools you used
+- **Statistics:** focus time by week, month or year, compared with the period before
+- **Tags:** mark each session as study, work, reading, writing or a tag of your own, then filter by it
+- **Stamps:** 36 carved stone stamps to earn, for things like a week without a break, a seal at dawn, each month of the year and nine festivals
+
+Records are stored on your iPhone. The app collects no data and has no tracking.
+
 ## The collection
 
 The mold sets the time: larger seals burn longer, from 10 minutes to 3 hours. There are 73 pieces in all, and new ones are earned by practice:
@@ -48,12 +63,12 @@ The mold sets the time: larger seals burn longer, from 10 minutes to 3 hours. Th
 - **Molds** by finishing seals with a simpler mold of the same size: brass first, then silver, then black copper
 - **Tools** by finishing seals you made by hand
 - **Censers and incense** by total time focused
-- **Four special pieces** by earning a certain seal
+- **Four special pieces** by earning a certain stamp
 
 Two more molds only appear at festivals: fireworks at New Year and a lamb at Spring Festival, each with its own colored incense. Finish one seal during the festival to keep the mold.
 
 <div align="center">
-<img src="Docs/collection.jpg" width="720" alt="All seal molds with their burn times, plus censers, incense, turntables and tools">
+<img src="Docs/collection.jpg" width="720" alt="All 27 seal molds with their burn times, plus censers, incense, turntables and tools">
 </div>
 
 ## Build it yourself
@@ -98,8 +113,8 @@ swift test --package-path Packages/FocusEngine
 | `XiangZhuanWidgets/` | Live Activity for the Lock Screen and Dynamic Island |
 | `Packages/FocusEngine/` | Pure Swift logic: focus sessions, unlocks and seal geometry, with tests |
 | `Shared/` | Code shared by the app and the widget |
-| `Tools/` | Scripts that generate textures, sounds and thumbnails |
-| `Config/` | Signing configuration |
+| `Tools/` | Scripts that bake textures in Blender, cut sounds and shoot thumbnails |
+| `Config/` | Version number and signing configuration |
 
 ## License
 

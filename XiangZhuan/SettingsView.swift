@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 声音设置：总开关、两种音量、选背景声。
-struct SoundSettingsView: View {
+/// 设置：声音的总开关、两种音量、背景声，最后是使用说明、反馈和版本号。
+struct SettingsView: View {
     @Environment(FocusModel.self) private var focus
     @Environment(\.dismiss) private var dismiss
+    @State private var showHelp = false
 
     var body: some View {
         @Bindable var focus = focus
@@ -26,16 +27,31 @@ struct SoundSettingsView: View {
                     Text("香燃烧时播放，中途也可以更换。点选即可试听，打香篆时除外。")
                 }
                 .disabled(!focus.isSoundOn)
+                // 反馈要打开浏览器，香烧着时一去就灭了，所以这时不显示。
+                if !focus.isInSession { about }
             }
             .contentMargins(.top, Gap.pair, for: .scrollContent)
-            .navigationTitle("声音")
+            .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
         .tint(.brass)
+        .sheet(isPresented: $showHelp) { HelpView() }
         .onDisappear { focus.stopTryingSound() }
+    }
+
+    private var about: some View {
+        Section {
+            Button("使用说明") { showHelp = true }.foregroundStyle(.primary)
+            Link("反馈问题", destination: AppVersion.feedback).foregroundStyle(.primary)
+            LabeledContent("版本", value: AppVersion.current)
+        } header: {
+            Text("关于")
+        } footer: {
+            Text("反馈在 GitHub 上提交，需要登录。通过 TestFlight 安装时，也可以截屏后直接发送反馈。")
+        }
     }
 
     private func row(_ sound: BackgroundSound) -> some View {

@@ -39,11 +39,11 @@ extension RecordStore {
                 context.insert(TagRecord(tag, order: order))
             }
         }
-        try? context.save()
+        commit()
     }
 
     func setTag(_ id: String, on record: FocusRecord) {
         record.tagID = id
-        try? context.save()
+        commit()
     }
 }
