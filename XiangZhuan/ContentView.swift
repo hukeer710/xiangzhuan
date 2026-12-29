@@ -92,7 +92,7 @@ struct ContentView: View {
         .alert("这台手机没有设置锁屏密码", isPresented: $showPasscodeHint) {
             Button("知道了") {}
         } message: {
-            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 分辨不出锁屏和切走，锁屏超过 15 秒香也会熄灭。")
+            Text("燃烧时屏幕会保持常亮。没有锁屏密码时，App 无法区分锁屏和离开，锁屏超过 15 秒香也会熄灭。")
         }
     }
 
@@ -238,7 +238,7 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel("标签")
-        .accessibilityValue(name ?? "没有加")
+        .accessibilityValue(name ?? "无标签")
         // 两边让出按钮的位置。
         .padding(.horizontal, 84)
         .padding(.top, 8)

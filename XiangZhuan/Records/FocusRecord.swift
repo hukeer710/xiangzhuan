@@ -111,10 +111,10 @@ struct RecordStore {
 
 #if DEBUG
 extension RecordStore {
-    /// 编一些记录：最近 `days` 天每天一两炉，第 9 天前灭过一次。
+    /// 编一些记录：最近 `days` 天差不多每天一两炉，隔些天空一天，第 9 天前灭过一次。
     func fake(days: Int) {
         let calendar = Calendar.current, molds = Catalog.items(in: .mold)
-        for back in (1...days).reversed() {
+        for back in (1...days).reversed() where ![4, 11, 12, 17].contains(back % 19) {
             let day = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: ChopClock.now))!
             var loadout = Loadout()
             loadout.equip(molds[back % 8])

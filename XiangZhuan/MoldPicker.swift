@@ -18,11 +18,11 @@ struct MoldPicker: View {
             // 时长一行的按钮比数字高 7，这一截算在间距里。
             VStack(spacing: Gap.pair - 7) {
                 HStack(spacing: Gap.block) {
-                    step("minus", "短一点", to: focus.minutes - 5, isOn: focus.minutes > (choices.first ?? 0))
+                    step("minus", "缩短时间", to: focus.minutes - 5, isOn: focus.minutes > (choices.first ?? 0))
                     Quantity("\(focus.minutes) 分钟", size: .hero)
                         .contentTransition(.numericText(value: Double(focus.minutes)))
                         .frame(minWidth: 140)
-                    step("plus", "长一点", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
+                    step("plus", "延长时间", to: focus.minutes + 5, isOn: focus.minutes < (choices.last ?? 0))
                 }
                 Text("\(mold.name) · \(mold.minutes!.lowerBound)–\(mold.minutes!.upperBound) 分钟").textLevel(.note)
                     .multilineTextAlignment(.center)
