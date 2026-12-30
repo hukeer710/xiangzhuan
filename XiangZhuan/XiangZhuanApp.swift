@@ -7,6 +7,7 @@ struct XiangZhuanApp: App {
     @State private var focus: FocusModel
 
     init() {
+        if AppVersion.isBeta { BetaTester.mark() }
         // 记录库打不开（比如磁盘满）时退回内存库：App 照常能用，只是这次的记录不会保存，首页会说明。
         let isFake = Self.fakeRecords > 0
         let saved = isFake || Self.isStoreBroken ? nil : try? ModelContainer(for: FocusRecord.self, ChopRecord.self, TagRecord.self)
