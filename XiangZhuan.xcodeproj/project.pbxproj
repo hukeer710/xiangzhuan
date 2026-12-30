@@ -288,7 +288,7 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.xiangzhuan;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.xiangzhuan.incense;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.slowember;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -316,7 +316,7 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.xiangzhuan;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.xiangzhuan.incense;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.slowember;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -340,7 +340,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.xiangzhuan.widgets;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.xiangzhuan.incense.widgets;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.slowember.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -365,7 +365,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.xiangzhuan.widgets;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.xiangzhuan.incense.widgets;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.slowember.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
