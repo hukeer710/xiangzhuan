@@ -53,7 +53,7 @@ struct RingStrip: View {
     private var ringView: some View {
         ZStack {
             Circle().stroke(.white.opacity(0.2), lineWidth: 2.5)
-            Circle().trim(from: 0, to: progress).stroke(.orange, style: .init(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+            Arc(to: progress).stroke(.orange, style: .init(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
         }
         .frame(width: Self.ring - 3, height: Self.ring - 3)
         .animation(.snappy, value: progress)
@@ -76,5 +76,19 @@ struct RingStrip: View {
                     .opacity(1 - 0.35 * min(away, 1) - 0.12 * max(away - 1, 0))
             }
             .frame(width: Self.pitch, height: Self.ring)
+    }
+}
+
+/// 从起点画到几成的圆。
+private struct Arc: Shape {
+    var to: Double
+    var animatableData: Double {
+        get { to }
+        set { to = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        // 动画缩过了零还会弹回来一丝，圆头的线再短也是一个点，所以这么短就不画。
+        to > 0.0002 ? Circle().path(in: rect).trimmedPath(from: 0, to: min(to, 1)) : Path()
     }
 }

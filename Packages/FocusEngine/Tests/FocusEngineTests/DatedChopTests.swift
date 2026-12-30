@@ -38,6 +38,20 @@ struct DatedChopTests {
         #expect(ChopBook.openFestivals(at: Self.on(2027, 1, 1), calendar: Self.calendar) == ["festival.newyear"])
     }
 
+    @Test("提前一周算快到了，过完就不算")
+    func nearFestivals() {
+        func near(_ date: Date) -> Set<String> { ChopBook.openFestivals(at: date, daysAhead: 7, calendar: Self.calendar) }
+        // 元旦 12 月 31 日开始，春节 2 月 6 日开始、12 日结束。
+        #expect(near(Self.on(2026, 12, 23, 23, 59)) == ["festival.solstice"])
+        #expect(near(Self.on(2026, 12, 24, 0, 0)) == ["festival.newyear"])
+        #expect(near(Self.on(2027, 1, 1, 23, 59)) == ["festival.newyear"])
+        #expect(near(Self.on(2027, 1, 2, 0, 0)).isEmpty)
+        #expect(!near(Self.on(2027, 1, 29, 23, 59)).contains("festival.spring"))
+        #expect(near(Self.on(2027, 1, 30, 0, 0)).contains("festival.spring"))
+        #expect(near(Self.on(2027, 2, 12, 23, 59)).contains("festival.spring"))
+        #expect(!near(Self.on(2027, 2, 13, 0, 0)).contains("festival.spring"))
+    }
+
     @Test("2027 年的节日期限和规则文档一致", arguments: [
         ("newyear", [12, 31, 1, 1]), ("spring", [2, 6, 2, 12]), ("lantern", [2, 18, 2, 22]), ("qingming", [4, 4, 4, 6]), ("dragonboat", [6, 7, 6, 9]),
         ("qixi", [8, 7, 8, 9]), ("midautumn", [9, 14, 9, 16]), ("chongyang", [10, 7, 10, 9]), ("solstice", [12, 21, 12, 23]),

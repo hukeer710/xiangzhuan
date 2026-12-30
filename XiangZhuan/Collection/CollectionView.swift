@@ -14,7 +14,7 @@ struct CollectionView: View {
     @State private var placed: CollectionItem?
 
     private var items: [CollectionItem] {
-        if category == .mold { return [MoldMetal.brass, .silver, .black].flatMap(Self.molds) }
+        if category == .mold { return [MoldMetal.brass, .silver, .black].flatMap(Self.molds).filter(focus.isShown) }
         // 篆模自带香粉时没得选，只摆这一种。
         if category == .incense, let own = Catalog.ownIncense(of: focus.loadout[.mold]) { return [own] }
         return Catalog.items(in: category)
@@ -44,6 +44,8 @@ struct CollectionView: View {
         }
         .tint(.brass)
         .onAppear { ringed = ringed ?? focus.loadout[category].id }
+        // 开着收藏柜过了零点，圈里的节日篆模可能收走了。
+        .onChange(of: items) { _, new in if !new.contains(where: { $0.id == ringed }) { ringed = focus.loadout[category].id } }
         .task(id: ringed) {
             await MoldModel.prepare(around: ringed, in: items)
             let trial = await focus.scene.loadAssets().trial
