@@ -6,7 +6,7 @@
 
 Press the ash, fill the mold, light the seal, and put your phone down until the incense is gone.
 
-![iOS 18+](https://img.shields.io/badge/iOS-18%2B-8a5a2b?style=flat-square) ![Swift 6](https://img.shields.io/badge/Swift-6-c8742c?style=flat-square) ![RealityKit](https://img.shields.io/badge/RealityKit-3D-3d2a1c?style=flat-square) [![License: PolyForm Strict](https://img.shields.io/badge/license-PolyForm%20Strict-5b7f73?style=flat-square)](LICENSE.md)
+![iOS 18+](https://img.shields.io/badge/iOS-18%2B-8a5a2b?style=flat-square) ![Swift 6](https://img.shields.io/badge/Swift-6-c8742c?style=flat-square) ![RealityKit](https://img.shields.io/badge/RealityKit-3D-3d2a1c?style=flat-square) [![License: All rights reserved](https://img.shields.io/badge/license-All%20rights%20reserved-5b7f73?style=flat-square)](LICENSE.md)
 
 <img src="Docs/hero.jpg" alt="Four incense seals burning: a lotus in bronze, a plum blossom in Ru ware, the character for fortune in gilt bronze, and colored fireworks in a petal-shaped Jun ware censer">
 
@@ -65,45 +65,15 @@ The mold sets the time: larger seals burn longer, from 10 minutes to 3 hours. Th
 - **Censers and incense** by total time focused
 - **Four special pieces** by earning a certain stamp
 
-Two more molds only appear at festivals: fireworks at New Year and a lamb at Spring Festival, each with its own colored incense. Finish one seal during the festival to keep the mold.
+Two more molds only appear at festivals: fireworks at New Year and a lamb at Spring Festival, each with its own colored incense. They show up in the collection a week before the festival. Finish one seal during the festival to keep the mold; otherwise it leaves again when the festival ends.
 
 <div align="center">
 <img src="Docs/collection.jpg" width="720" alt="All 27 seal molds with their burn times, plus censers, incense, turntables and tools">
 </div>
 
-## Build it yourself
+## Get the app
 
-You need a Mac with Xcode. The project targets iOS 18 or later and was last built with Xcode 27.3.
-
-```bash
-git clone https://github.com/hukeer710/xiangzhuan.git
-```
-
-```bash
-open xiangzhuan/XiangZhuan.xcodeproj
-```
-
-**On the simulator:** choose an iPhone simulator and press Run. No signing is needed.
-
-**On your own iPhone:**
-
-1. Create `Config/Signing.local.xcconfig` with your Apple development team ID. Git ignores this file, so your ID stays on your Mac.
-
-   ```
-   DEVELOPMENT_TEAM = YOUR_TEAM_ID
-   ```
-
-2. In Build Settings, change the *Any iOS SDK* bundle identifier of both targets to your own. The widget's must start with the app's, for example `com.yourname.incense` and `com.yourname.incense.widgets`.
-3. Select your iPhone and press Run.
-
-> [!TIP]
-> Don't pick a team under *Signing & Capabilities*. Xcode would write your team ID into the project file, where it could be committed by accident.
-
-**Run the tests** for the timer and geometry code. No simulator is required.
-
-```bash
-swift test --package-path Packages/FocusEngine
-```
+Slow Ember is in beta on TestFlight and is not on the App Store yet. Those are the only two places it is provided. Please don't build it from this repository: the [license](LICENSE.md) does not allow it.
 
 ## Project layout
 
@@ -118,17 +88,14 @@ swift test --package-path Packages/FocusEngine
 
 ## License
 
-Copyright (c) 2026 Hu Keer
+Copyright (c) 2026 Hu Keer. All rights reserved.
 
-The source is available to read and run, but this is **not** open source software. It is licensed under the [PolyForm Strict License 1.0.0](LICENSE.md). In short:
+The source is here to read. This is **not** open source software. Without written permission, you may not:
 
-- ✅ Build it and use it on your own devices, noncommercially
-- ❌ Any commercial use
-- ❌ Redistribution, including App Store releases and sharing builds
-- ❌ Modifications or derivative works, except as permitted below
+- ❌ Build, install or run it, even for personal use
+- ❌ Copy or modify it, or use its code or artwork elsewhere
+- ❌ Distribute it or anything built from it
 
-**Additional permission:** you may change build configuration (such as the signing team and bundle identifiers) solely to build and run the app on your own devices, for personal noncommercial use, without distributing the result.
-
-This is a summary. Apart from the additional permission, the terms in [LICENSE.md](LICENSE.md) govern. For any other use, please contact the author first.
+This is a summary. The terms in [LICENSE.md](LICENSE.md) govern. For any other use, please contact the author first.
 
 The source recordings from Freesound are CC0 and are not covered by these restrictions. See [sound sources](Tools/SoundSources/SOURCES.md).

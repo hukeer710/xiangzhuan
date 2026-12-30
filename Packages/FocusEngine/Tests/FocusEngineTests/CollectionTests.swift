@@ -180,6 +180,27 @@ struct CollectionTests {
         #expect(Unlocks.hint(for: fireworks, during) == "元旦限时，烧完一炉即可保留")
     }
 
+    @Test func 节日篆模快到日子才出现_过完没留下就收走() throws {
+        let sheep = try item("mold.yang")
+        var practice = Practice()
+        #expect(!Unlocks.isShown(sheep, practice))
+        // 快到了：看得到，还用不了。
+        practice.nearFestivals = ["festival.spring"]
+        #expect(Unlocks.isShown(sheep, practice) && !Unlocks.isUnlocked(sheep, practice))
+        #expect(!Unlocks.isShown(try item("mold.yanhua"), practice))
+        // 烧到一半过了最后一天，这一炉还在用，照样看得到。
+        practice.nearFestivals = []
+        practice.openFestivals = ["festival.spring"]
+        #expect(Unlocks.isShown(sheep, practice))
+        // 过完了：没留下的收走，留下的一直在。
+        practice.openFestivals = []
+        #expect(!Unlocks.isShown(sheep, practice))
+        practice.perMold["mold.yang"] = 1
+        #expect(Unlocks.isShown(sheep, practice))
+        // 别的收藏品没解锁也看得到。
+        #expect(Catalog.all.filter { !$0.isSeasonal }.allSatisfy { Unlocks.isShown($0, Practice()) })
+    }
+
     @Test func 烟花篆自带彩香_换回别的篆模还是原来选的香粉() throws {
         let colored = try item("incense.fireworks"), agar = try item("incense.agar"), fireworks = try item("mold.yanhua")
         // 不单独收藏，不算进总数。

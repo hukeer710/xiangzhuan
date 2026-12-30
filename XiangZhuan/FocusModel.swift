@@ -118,8 +118,11 @@ final class FocusModel {
 
     /// 正在过的节日，决定节日篆模能不能用。一炉开始以后就不再变：跨过了最后一天，这一炉照样算数。
     private var openFestivals: Set<String> = []
+    /// 快到的和正在过的节日，决定节日篆模在收藏柜里看不看得到。
+    private var nearFestivals: Set<String> = []
 
     private func refreshFestivals() {
+        nearFestivals = ChopBook.openFestivals(at: ChopClock.now, daysAhead: Unlocks.festivalNoticeDays)
         guard phase == .idle else { return }
         let before = loadout[.mold]
         openFestivals = ChopBook.openFestivals(at: ChopClock.now)
@@ -153,6 +156,7 @@ final class FocusModel {
     var practice: Practice {
         var practice = finished
         practice.openFestivals = openFestivals
+        practice.nearFestivals = nearFestivals
         #if DEBUG
         let bonus = UserDefaults.standard.integer(forKey: "bonusCompletions")
         if bonus > 0 {
@@ -166,6 +170,8 @@ final class FocusModel {
     }
 
     func isUnlocked(_ item: CollectionItem) -> Bool { Unlocks.isUnlocked(item, practice) }
+    /// 收藏柜里摆不摆。
+    func isShown(_ item: CollectionItem) -> Bool { Unlocks.isShown(item, practice) }
     /// 只在这个节日里能用，还没有留下来。
     func isOnLoan(_ item: CollectionItem) -> Bool { Unlocks.isOnLoan(item, practice) }
 

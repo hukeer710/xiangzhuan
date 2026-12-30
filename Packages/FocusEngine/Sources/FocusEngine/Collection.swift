@@ -194,14 +194,17 @@ public struct Practice: Equatable, Sendable {
     public var chops: Set<String>
     /// 正在过的节日（节令印的 id）。
     public var openFestivals: Set<String>
+    /// 快到的和正在过的节日，这些节日的篆模在收藏柜里看得到。
+    public var nearFestivals: Set<String>
 
-    public init(completed: Int = 0, handmade: Int = 0, minutes: Int = 0, perMold: [String: Int] = [:], chops: Set<String> = [], openFestivals: Set<String> = []) {
+    public init(completed: Int = 0, handmade: Int = 0, minutes: Int = 0, perMold: [String: Int] = [:], chops: Set<String> = [], openFestivals: Set<String> = [], nearFestivals: Set<String> = []) {
         self.completed = completed
         self.handmade = handmade
         self.minutes = minutes
         self.perMold = perMold
         self.chops = chops
         self.openFestivals = openFestivals
+        self.nearFestivals = nearFestivals
     }
 }
 
@@ -240,6 +243,15 @@ public enum Unlocks {
     public static func isOnLoan(_ item: CollectionItem, _ practice: Practice) -> Bool {
         guard case let .festival(id) = item.rule else { return false }
         return practice.openFestivals.contains(id) && !isKept(item, practice)
+    }
+
+    /// 节日篆模提前这么多天出现在收藏柜里。
+    public static let festivalNoticeDays = 7
+
+    /// 收藏柜里摆不摆。节日篆模快到日子了才出现，节日过完没留下来的就收走。
+    public static func isShown(_ item: CollectionItem, _ practice: Practice) -> Bool {
+        guard case let .festival(id) = item.rule else { return true }
+        return practice.nearFestivals.contains(id) || isUnlocked(item, practice)
     }
 
     /// 还差什么，写给人看的一句话；已经留下的返回 nil。

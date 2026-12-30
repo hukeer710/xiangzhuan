@@ -190,11 +190,15 @@ extension ChopBook {
     }
 
     /// 这一刻正在过的节日（节令印的 id）。
-    public static func openFestivals(at now: Date, calendar: Calendar = .current) -> Set<String> {
+    /// - Parameter days: 提前几天就算上，过完了照样不算。
+    public static func openFestivals(at now: Date, daysAhead days: Int = 0, calendar: Calendar = .current) -> Set<String> {
         let year = gregorian(calendar).component(.year, from: now)
         // 元旦从前一年的最后一天算起，所以下一年的也要看。
         return Set([year, year + 1].flatMap { y in festivals.compactMap { issue($0, occasion: "\(y)", calendar: calendar) } }
-            .filter { $0.isOpen(at: now) }.map(\.chop.id))
+            .filter { issue in
+                let start = calendar.date(byAdding: .day, value: -days, to: issue.window.start) ?? issue.window.start
+                return start <= now && now < issue.window.end
+            }.map(\.chop.id))
     }
 
     // MARK: - 判定
